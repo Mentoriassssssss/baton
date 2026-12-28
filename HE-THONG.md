@@ -1,6 +1,6 @@
-# featureflow: tài liệu hệ thống
+# Baton: tài liệu hệ thống
 
-Cập nhật: 28/12/2026. Tài liệu mô tả bản code hiện có trong `featureflow-kit`. Phần chưa làm nằm riêng ở mục 12 và 13.
+Cập nhật: 28/12/2026. Tài liệu mô tả bản code hiện có trong `baton`. Phần chưa làm nằm riêng ở mục 12 và 13.
 
 ## 1. Mục tiêu
 
@@ -65,10 +65,10 @@ Commit, push và tạo PR do code của hệ thống thực hiện, không phả
 ## 5. Kiến trúc
 
 ```
-featureflow-kit/
+baton/
 ├── flow.toml              cấu hình của bạn (không đưa lên git)
 ├── flow.example.toml      cấu hình mẫu
-├── featureflow/
+├── baton/
 │   ├── cli.py             lệnh new, continue, status; điều phối các bước
 │   ├── core.py            cấu hình, trạng thái, nạp skill, gọi gateway
 │   ├── stages.py          BA, SA, Dev, Reviewer, PR và định dạng kết quả
@@ -90,18 +90,18 @@ flowchart LR
     V -- workflow_dispatch --> G[GitHub Actions: chạy agent]
     G -- gọi model --> AI[Gateway]
     G -- nhánh, PR --> T[Repo dự án]
-    G -- trạng thái --> S[Nhánh ff-state]
+    G -- trạng thái --> S[Nhánh baton-state]
     V -- đọc --> S
 ```
 
 - `web/`: giao diện và API trên Vercel, không dùng thư viện ngoài, bảo vệ bằng một mật khẩu.
-- `.github/workflows/featureflow.yml`: chạy một lượt `new` hoặc `continue`, rồi dừng khi cần bạn duyệt.
+- `.github/workflows/baton.yml`: chạy một lượt `new` hoặc `continue`, rồi dừng khi cần bạn duyệt.
 - `projects/<tên>.toml`: cấu hình từng dự án.
-- `featureflow/sync.py`, `action.py`: lưu và khôi phục trạng thái, để mỗi lượt chạy trên một máy mới vẫn tiếp tục được.
+- `baton/sync.py`, `action.py`: lưu và khôi phục trạng thái, để mỗi lượt chạy trên một máy mới vẫn tiếp tục được.
 
 ### Dữ liệu của mỗi feature
 
-Lưu ở `~/.featureflow/<slug>/`:
+Lưu ở `~/.baton/<slug>/`:
 
 | Mục | Nội dung |
 |---|---|
@@ -190,11 +190,11 @@ docs/features/<slug>/03-design.md
 ## 8. Lệnh sử dụng
 
 ```
-python -m featureflow new "ý tưởng" --repo <đường-dẫn> --slug <tên> --pause
-python -m featureflow new --idea-file y-tuong.md --repo <đường-dẫn>
-python -m featureflow continue <slug>
-python -m featureflow continue <slug> --note "góp ý hoặc câu trả lời"
-python -m featureflow status
+python -m baton new "ý tưởng" --repo <đường-dẫn> --slug <tên> --pause
+python -m baton new --idea-file y-tuong.md --repo <đường-dẫn>
+python -m baton continue <slug>
+python -m baton continue <slug> --note "góp ý hoặc câu trả lời"
+python -m baton status
 ```
 
 `--note` chỉ dùng được khi hệ thống đang chờ bạn sau BA hoặc SA.

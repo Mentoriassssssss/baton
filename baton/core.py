@@ -40,7 +40,7 @@ def load_config(path):
     p.setdefault("checks", [])
     p.setdefault("pass_env", [])
     p.setdefault("container", "")
-    if os.environ.get("FEATUREFLOW_REQUIRE_CONTAINER") and not p["container"]:
+    if os.environ.get("BATON_REQUIRE_CONTAINER") and not p["container"]:
         raise FlowError("Chạy trên GitHub Actions thì phải đặt project.container, để code do AI viết không đọc được token.")
     p.setdefault("protected", [".github/", ".husky/", ".gitlab-ci.yml"])
     p.setdefault("language", "tiếng Việt")
@@ -83,7 +83,7 @@ class Run:
 
     def checkpoint(self):
         """Publish progress when a state branch is configured (GitHub Actions)."""
-        if os.environ.get("FEATUREFLOW_STATE_DIR"):
+        if os.environ.get("BATON_STATE_DIR"):
             from .sync import publish
             publish(self)
 
@@ -150,7 +150,7 @@ class Gateway:
         for attempt in range(5):
             req = urllib.request.Request(self.url, data, {
                 "Content-Type": "application/json", "Authorization": f"Bearer {self.key}",
-                "User-Agent": "featureflow/1"})
+                "User-Agent": "baton/1"})
             try:
                 with urllib.request.urlopen(req, timeout=600) as r:
                     return json.loads(r.read())

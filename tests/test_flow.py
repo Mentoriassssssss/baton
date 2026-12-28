@@ -12,9 +12,9 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
-from featureflow.cli import main
-from featureflow.core import load_config
-from featureflow.repo import Toolbox, clean_env, diff_lines, run_command
+from baton.cli import main
+from baton.core import load_config
+from baton.repo import Toolbox, clean_env, diff_lines, run_command
 
 ROOT = Path(__file__).parents[1]
 IDEA = "Thêm hàm trừ hai số vào calc"
@@ -193,32 +193,32 @@ checks = [{json.dumps(CHECK)}]
         for i, action in enumerate(("new", "continue", "continue")):
             state, clone = self.dir / f"state{i}", self.dir / f"clone{i}"
             if i == 0:
-                self.sh("git", "init", "-q", "-b", "ff-state", str(state), cwd=self.dir)
+                self.sh("git", "init", "-q", "-b", "baton-state", str(state), cwd=self.dir)
                 self.sh("git", "remote", "add", "origin", str(self.dir / "tool.git"), cwd=state)
             else:
-                self.sh("git", "clone", "-q", "-b", "ff-state", str(self.dir / "tool.git"), str(state), cwd=self.dir)
+                self.sh("git", "clone", "-q", "-b", "baton-state", str(self.dir / "tool.git"), str(state), cwd=self.dir)
             self.sh("git", "clone", "-q", str(self.dir / "remote.git"), str(clone), cwd=self.dir)
-            env = {**os.environ, "PYTHONPATH": str(ROOT), "FEATUREFLOW_STATE_DIR": str(state), "FF_RUNS": str(self.dir / f"runs{i}"),
-                   "FF_REPO": str(clone), "FF_ACTION": action, "FF_PROJECT": "shop", "FF_SLUG": "sub", "FF_PAUSE": "true",
-                   "FF_TEXT": IDEA if i == 0 else "", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
-            p = subprocess.run([sys.executable, "-m", "featureflow.action"], cwd=self.dir, env=env, capture_output=True, text=True)
+            env = {**os.environ, "PYTHONPATH": str(ROOT), "BATON_STATE_DIR": str(state), "BATON_RUNS": str(self.dir / f"runs{i}"),
+                   "BATON_REPO": str(clone), "BATON_ACTION": action, "BATON_PROJECT": "shop", "BATON_SLUG": "sub", "BATON_PAUSE": "true",
+                   "BATON_TEXT": IDEA if i == 0 else "", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+            p = subprocess.run([sys.executable, "-m", "baton.action"], cwd=self.dir, env=env, capture_output=True, text=True)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertNotIn("Không lưu được", p.stderr)
-        summary = json.loads(self.sh("git", "show", "ff-state:runs/sub/summary.json", cwd=self.dir / "tool.git"))
+        summary = json.loads(self.sh("git", "show", "baton-state:runs/sub/summary.json", cwd=self.dir / "tool.git"))
         self.assertEqual((summary["stage"], summary["project"], summary["pr"]["number"]), ("done", "shop", 7))
         self.assertTrue((self.dir / "create.json").exists())
 
     def test_checks_run_in_container(self):
         cfg = load_config(self.cfg)
         cfg["project"]["container"] = "node:22"
-        with mock.patch("featureflow.repo.subprocess.run") as run:
+        with mock.patch("baton.repo.subprocess.run") as run:
             run.return_value = mock.Mock(returncode=0, stdout="ok")
             run_command(cfg, self.repo, "npm test; echo $X")
         args, kw = run.call_args
         self.assertFalse(kw["shell"])
         self.assertEqual(args[0][-4:], ["node:22", "sh", "-c", "npm test; echo $X"])
         self.assertIn(f"{self.repo / '.git'}:/work/.git:ro", args[0])
-        with mock.patch.dict(os.environ, {"FEATUREFLOW_REQUIRE_CONTAINER": "1"}):
+        with mock.patch.dict(os.environ, {"BATON_REQUIRE_CONTAINER": "1"}):
             self.assertEqual(self.new(), 1)
 
     def test_tool_limits(self):

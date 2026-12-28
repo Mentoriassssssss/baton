@@ -1,7 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 export const SLUG = /^[a-z0-9][a-z0-9-]{0,49}$/;
-const STATE = 'ff-state';
+const STATE = 'baton-state';
 const DAY = 86400;
 
 export class HttpError extends Error {
@@ -32,12 +32,12 @@ export const passwordOk = (value) => typeof value === 'string' && same(value, pa
 
 export function sessionCookie() {
   const expires = String(Math.floor(Date.now() / 1000) + 7 * DAY);
-  return `ff=${expires}.${sign(expires)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${7 * DAY}`;
+  return `baton=${expires}.${sign(expires)}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${7 * DAY}`;
 }
-export const clearedCookie = 'ff=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0';
+export const clearedCookie = 'baton=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0';
 
 function signedIn(request) {
-  const match = /(?:^|;\s*)ff=(\d+)\.([0-9a-f]{64})(?:;|$)/.exec(request.headers.get('cookie') ?? '');
+  const match = /(?:^|;\s*)baton=(\d+)\.([0-9a-f]{64})(?:;|$)/.exec(request.headers.get('cookie') ?? '');
   return Boolean(match) && same(match[2], sign(match[1])) && Number(match[1]) > Date.now() / 1000;
 }
 
@@ -76,7 +76,7 @@ async function github(path, { raw = false, optional = false, ...options } = {}) 
       authorization: `Bearer ${env('GITHUB_TOKEN')}`,
       accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json',
       'x-github-api-version': '2022-11-28',
-      'user-agent': 'featureflow-web',
+      'user-agent': 'baton-web',
     },
   });
   if (response.status === 404 && optional) return null;
@@ -100,7 +100,7 @@ export async function projects() {
 
 /** Newest workflow run for each feature. The run name is "<action> <slug>". */
 async function latestRuns() {
-  const data = await github('/actions/workflows/featureflow.yml/runs?per_page=50', { optional: true });
+  const data = await github('/actions/workflows/baton.yml/runs?per_page=50', { optional: true });
   const latest = new Map();
   for (const run of data?.workflow_runs ?? []) {
     const slug = String(run.display_title).split(' ')[1] ?? '';
@@ -146,7 +146,7 @@ export async function dispatch({ action, slug, project, text = '', pause = true 
     if (text.trim() && !state.waiting) throw new HttpError(409, 'Chỉ góp ý được khi hệ thống đang chờ bạn');
     project = String(state.config).split(/[\\/]/).pop().replace(/\.toml$/, '');
   } else throw new HttpError(400, 'Hành động không hợp lệ');
-  await github('/actions/workflows/featureflow.yml/dispatches', {
+  await github('/actions/workflows/baton.yml/dispatches', {
     method: 'POST',
     body: JSON.stringify({ ref: process.env.GITHUB_BRANCH || 'main', inputs: { action, slug, project, text, pause: String(pause !== false) } }),
   });

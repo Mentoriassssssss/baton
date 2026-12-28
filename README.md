@@ -1,4 +1,4 @@
-# featureflow
+# Baton
 
 Ý tưởng → BA (SRS, user stories) → SA (thiết kế, task) → Dev (code, test, commit, push) → Reviewer (review, trả về sửa, tạo PR) → **bạn review và merge**.
 
@@ -23,21 +23,21 @@ Cần Python 3.11+, git, và [GitHub CLI](https://cli.github.com) đã `gh auth 
 Chạy trong thư mục này:
 
 ```
-python -m featureflow new "Cho phép người dùng xuất báo cáo ra Excel" --repo D:\code\du-an --slug export-excel
-python -m featureflow new --idea-file y-tuong.md --repo D:\code\du-an --pause
-python -m featureflow continue export-excel
-python -m featureflow continue export-excel --note "Chỉ admin được xuất"
-python -m featureflow status
+python -m baton new "Cho phép người dùng xuất báo cáo ra Excel" --repo D:\code\du-an --slug export-excel
+python -m baton new --idea-file y-tuong.md --repo D:\code\du-an --pause
+python -m baton continue export-excel
+python -m baton continue export-excel --note "Chỉ admin được xuất"
+python -m baton status
 ```
 
 - Mặc định chạy thẳng tới PR, chỉ dừng khi BA có câu hỏi chặn. `--pause` dừng thêm sau BA và sau SA để bạn duyệt.
 - Lỗi giữa chừng (mạng, hết ngân sách token): chạy `continue`, tool làm tiếp từ bước dang dở.
-- Trạng thái, worktree và nhật ký nằm ở `~/.featureflow/<slug>/`.
+- Trạng thái, worktree và nhật ký nằm ở `~/.baton/<slug>/`.
 
 ## Gắn bộ skill của bạn
 
 Đặt file `.md` vào `skills/ba`, `skills/sa`, `skills/dev`, `skills/reviewer`. Mọi file `.md` trong thư mục của role được gửi cho role đó, `SKILL.md` đứng đầu.
-Định dạng kết quả nằm trong `featureflow/stages.py`, không nằm trong skill, nên thay skill không làm hỏng flow.
+Định dạng kết quả nằm trong `baton/stages.py`, không nằm trong skill, nên thay skill không làm hỏng flow.
 
 ## Phần do code kiểm tra, không giao cho AI
 
@@ -55,7 +55,7 @@ python -m featureflow status
 
 ## Triển khai web
 
-1. **Repo:** đẩy thư mục này lên một repo GitHub **private**. Ý tưởng, thiết kế và nhật ký được lưu ở nhánh `ff-state` của repo đó.
+1. **Repo:** đẩy thư mục này lên một repo GitHub **private**. Ý tưởng, thiết kế và nhật ký được lưu ở nhánh `baton-state` của repo đó.
 2. **Dự án:** chép `flow.example.toml` thành `projects/<ten>.toml`, đặt `skills_dir = "../skills"`, `project.repo`, `project.container`, gateway và model.
    `setup` và mỗi lệnh `checks` chạy trong container riêng, chỉ thư mục dự án được giữ lại. Thư viện phải cài vào trong đó, ví dụ `npm ci`, hoặc `python -m venv .venv` với `.venv` nằm trong `.gitignore`.
 3. **Secrets của repo** (Settings → Secrets and variables → Actions):

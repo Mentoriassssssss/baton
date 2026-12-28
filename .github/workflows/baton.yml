@@ -1,4 +1,4 @@
-name: featureflow
+name: baton
 run-name: "${{ inputs.action }} ${{ inputs.slug }}"
 on:
   workflow_dispatch:
@@ -9,24 +9,24 @@ on:
       text: { description: "Ý tưởng (new) hoặc góp ý (continue)", type: string, default: "" }
       pause: { description: "Dừng để duyệt sau BA và SA", type: boolean, default: true }
 permissions:
-  contents: write   # chỉ để ghi nhánh trạng thái ff-state của repo này
+  contents: write   # chỉ để ghi nhánh trạng thái baton-state của repo này
 concurrency:
-  group: featureflow-${{ inputs.slug }}
+  group: baton-${{ inputs.slug }}
   cancel-in-progress: false
 jobs:
   run:
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
-      FF_ACTION: ${{ inputs.action }}
-      FF_PROJECT: ${{ inputs.project }}
-      FF_SLUG: ${{ inputs.slug }}
-      FF_TEXT: ${{ inputs.text }}
-      FF_PAUSE: ${{ inputs.pause }}
-      FF_RUNS: ${{ github.workspace }}/../ff-runs
-      FF_REPO: ${{ github.workspace }}/../target
-      FEATUREFLOW_STATE_DIR: ${{ github.workspace }}/../ff-state
-      FEATUREFLOW_REQUIRE_CONTAINER: "1"
+      BATON_ACTION: ${{ inputs.action }}
+      BATON_PROJECT: ${{ inputs.project }}
+      BATON_SLUG: ${{ inputs.slug }}
+      BATON_TEXT: ${{ inputs.text }}
+      BATON_PAUSE: ${{ inputs.pause }}
+      BATON_RUNS: ${{ github.workspace }}/../baton-runs
+      BATON_REPO: ${{ github.workspace }}/../target
+      BATON_STATE_DIR: ${{ github.workspace }}/../baton-state
+      BATON_REQUIRE_CONTAINER: "1"
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -37,30 +37,30 @@ jobs:
           GH_TOKEN: ${{ secrets.TARGET_TOKEN }}
           STATE_TOKEN: ${{ github.token }}
         run: |
-          git config --global user.name "featureflow"
-          git config --global user.email "featureflow@users.noreply.github.com"
+          git config --global user.name "baton"
+          git config --global user.email "baton@users.noreply.github.com"
           # Token nằm trong biến môi trường, không ghi vào file cấu hình git.
           git config --global credential.helper '!f() { echo username=x-access-token; echo "password=$GIT_AUTH"; }; f'
           url="https://github.com/$GITHUB_REPOSITORY.git"
           export GIT_AUTH="$STATE_TOKEN"
-          if [ -n "$(git ls-remote --heads "$url" ff-state)" ]; then
-            git clone -q --depth 1 --branch ff-state "$url" "$FEATUREFLOW_STATE_DIR"
+          if [ -n "$(git ls-remote --heads "$url" baton-state)" ]; then
+            git clone -q --depth 1 --branch baton-state "$url" "$BATON_STATE_DIR"
           else
-            git init -q -b ff-state "$FEATUREFLOW_STATE_DIR"
-            cd "$FEATUREFLOW_STATE_DIR"
+            git init -q -b baton-state "$BATON_STATE_DIR"
+            cd "$BATON_STATE_DIR"
             git remote add origin "$url"
             mkdir web && echo '{"git":{"deploymentEnabled":false}}' > web/vercel.json
-            git add . && git commit -qm "state: init" && git push -q origin HEAD:ff-state
+            git add . && git commit -qm "state: init" && git push -q origin HEAD:baton-state
             cd "$GITHUB_WORKSPACE"
           fi
-          git -C "$FEATUREFLOW_STATE_DIR" config credential.helper ""
-          git -C "$FEATUREFLOW_STATE_DIR" config --add credential.helper '!f() { echo username=x-access-token; echo "password=$STATE_TOKEN"; }; f'
-          target="$(python -m featureflow.action target)"
-          GIT_AUTH="$GH_TOKEN" git clone -q "https://github.com/$target.git" "$FF_REPO"
+          git -C "$BATON_STATE_DIR" config credential.helper ""
+          git -C "$BATON_STATE_DIR" config --add credential.helper '!f() { echo username=x-access-token; echo "password=$STATE_TOKEN"; }; f'
+          target="$(python -m baton.action target)"
+          GIT_AUTH="$GH_TOKEN" git clone -q "https://github.com/$target.git" "$BATON_REPO"
       - name: Chạy flow
         env:
           AI_GATEWAY_KEY: ${{ secrets.AI_GATEWAY_KEY }}
           GH_TOKEN: ${{ secrets.TARGET_TOKEN }}
           GIT_AUTH: ${{ secrets.TARGET_TOKEN }}
           STATE_TOKEN: ${{ github.token }}
-        run: python -m featureflow.action
+        run: python -m baton.action

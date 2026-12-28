@@ -7,7 +7,7 @@ from .core import FlowError, Gateway, Run, load_config, slugify
 from .repo import git
 from .stages import stage_ba, stage_dev, stage_pr, stage_review, stage_sa
 
-HOME = Path.home() / ".featureflow"
+HOME = Path.home() / ".baton"
 NAMES = {"ba": "BA phân tích", "sa": "SA thiết kế", "dev": "Dev viết code", "review": "Reviewer", "pr": "Tạo PR"}
 
 
@@ -99,8 +99,8 @@ def show_wait(run, blocking):
     say(f"⏸ Chờ bạn. Tài liệu: {run.worktree / 'docs' / 'features' / run['slug']}")
     for q in blocking:
         say(f"  {q['id']}: {q['question']}\n      đề xuất: {q['recommended']}")
-    say(f"  Đồng ý (dùng phương án đề xuất):  python -m featureflow continue {run['slug']}")
-    say(f"  Trả lời hoặc yêu cầu sửa:         python -m featureflow continue {run['slug']} --note \"...\"")
+    say(f"  Đồng ý (dùng phương án đề xuất):  python -m baton continue {run['slug']}")
+    say(f"  Trả lời hoặc yêu cầu sửa:         python -m baton continue {run['slug']} --note \"...\"")
 
 
 def resume(cfg, run, note):
@@ -118,7 +118,7 @@ def main(argv=None):
     for stream in (sys.stdout, sys.stderr):  # Windows consoles are often not UTF-8
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
-    p = argparse.ArgumentParser(prog="featureflow", description="Ý tưởng → BA → SA → code → review → PR")
+    p = argparse.ArgumentParser(prog="baton", description="Ý tưởng → BA → SA → code → review → PR")
     p.add_argument("--config", default="flow.toml")
     p.add_argument("--runs", type=Path, default=HOME, help="nơi lưu trạng thái và worktree")
     sub = p.add_subparsers(dest="cmd", required=True)

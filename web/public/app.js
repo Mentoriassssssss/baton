@@ -77,7 +77,7 @@ async function showList() {
         el('label', { htmlFor: 'project' }, 'Dự án'), project, el('label', { htmlFor: 'slug' }, 'Tên ngắn, dùng cho tên nhánh'), slug,
         el('label', { class: 'check' }, pause, 'Dừng để tôi duyệt sau BA và SA'),
         el('div', { class: 'actions' }, el('button', {}, 'Bắt đầu')), message)
-    : el('div', { class: 'card' }, el('p', {}, 'Chưa có dự án nào. Thêm file projects/<tên>.toml vào repo featureflow rồi tải lại trang.'));
+    : el('div', { class: 'card' }, el('p', {}, 'Chưa có dự án nào. Thêm file projects/<tên>.toml vào repo baton rồi tải lại trang.'));
   app.replaceChildren(el('h1', {}, 'Từ ý tưởng tới Pull Request'), form, el('h2', {}, 'Các feature'),
     ...(features.length ? features.map((f) => el('a', { class: 'card', href: `#/${f.slug}` }, el('div', { class: 'row' }, el('strong', {}, f.title), status(f)),
       el('div', { class: 'muted' }, [f.project, f.slug, f.tasks ? `${f.tasks_done}/${f.tasks} task` : null].filter(Boolean).join(' · '))))

@@ -12,7 +12,7 @@ FILES = ("state.json", "log.jsonl")
 
 
 def state_dir():
-    return Path(os.environ["FEATUREFLOW_STATE_DIR"])
+    return Path(os.environ["BATON_STATE_DIR"])
 
 
 def summary(run):
@@ -38,11 +38,11 @@ def publish(run):
         git(repo, "commit", "-qm", f"state: {run['slug']} {run['stage']}")
         for attempt in range(5):
             try:
-                return git(repo, "push", "-q", "origin", "HEAD:ff-state")
+                return git(repo, "push", "-q", "origin", "HEAD:baton-state")
             except FlowError:
                 if attempt == 4:
                     raise
-                git(repo, "pull", "-q", "--rebase", "origin", "ff-state")
+                git(repo, "pull", "-q", "--rebase", "origin", "baton-state")
     except FlowError as e:
         print(f"  Không lưu được trạng thái: {e}", file=sys.stderr)
 

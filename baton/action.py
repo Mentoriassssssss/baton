@@ -19,30 +19,30 @@ def project_file(name):
 
 
 def slug():
-    value = os.environ["FF_SLUG"]
+    value = os.environ["BATON_SLUG"]
     if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,49}", value):
         raise SystemExit("slug không hợp lệ")
     return value
 
 
 if __name__ == "__main__":
-    config = project_file(os.environ.get("FF_PROJECT"))
+    config = project_file(os.environ.get("BATON_PROJECT"))
     if sys.argv[1:] == ["target"]:  # which repo the workflow has to clone
         repo = tomllib.loads(config.read_text(encoding="utf-8"))["project"].get("repo", "")
         if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
             raise SystemExit(f"{config}: project.repo phải có dạng owner/ten-repo")
         print(repo)
         raise SystemExit(0)
-    runs = Path(os.environ["FF_RUNS"])
+    runs = Path(os.environ["BATON_RUNS"])
     restore(slug(), runs)
     base = ["--config", str(config), "--runs", str(runs)]
-    if os.environ["FF_ACTION"] == "new":
+    if os.environ["BATON_ACTION"] == "new":
         idea = runs / "idea.md"
         idea.parent.mkdir(parents=True, exist_ok=True)
-        idea.write_text(os.environ["FF_TEXT"], encoding="utf-8")
-        args = ["new", "--idea-file", str(idea), "--repo", os.environ["FF_REPO"], "--slug", slug()]
-        args += ["--pause"] if os.environ.get("FF_PAUSE") == "true" else []
+        idea.write_text(os.environ["BATON_TEXT"], encoding="utf-8")
+        args = ["new", "--idea-file", str(idea), "--repo", os.environ["BATON_REPO"], "--slug", slug()]
+        args += ["--pause"] if os.environ.get("BATON_PAUSE") == "true" else []
     else:
-        args = ["continue", slug(), "--repo", os.environ["FF_REPO"]]
-        args += [f"--note={os.environ['FF_TEXT']}"] if os.environ.get("FF_TEXT", "").strip() else []
+        args = ["continue", slug(), "--repo", os.environ["BATON_REPO"]]
+        args += [f"--note={os.environ['BATON_TEXT']}"] if os.environ.get("BATON_TEXT", "").strip() else []
     raise SystemExit(main(base + args))

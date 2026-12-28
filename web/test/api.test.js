@@ -13,10 +13,10 @@ beforeEach(() => {
     const path = String(url).replace('https://api.github.com/repos/me/tool', '');
     const reply = (value) => (value === null ? new Response('{}', { status: 404 }) : new Response(JSON.stringify(value)));
     if (path === '/contents/projects') return reply([{ name: 'shop.toml' }, { name: 'README.md' }]);
-    if (path === '/contents/runs?ref=ff-state') return reply(state && [{ type: 'dir', name: 'xuat' }]);
-    if (path === '/contents/runs/xuat/summary.json?ref=ff-state') return reply({ title: 'Xuất', stage: 'ba', waiting: 'ba' });
-    if (path === '/contents/runs/xuat/state.json?ref=ff-state') return reply(state);
-    if (path.startsWith('/actions/workflows/featureflow.yml/runs')) return reply({ workflow_runs: runs });
+    if (path === '/contents/runs?ref=baton-state') return reply(state && [{ type: 'dir', name: 'xuat' }]);
+    if (path === '/contents/runs/xuat/summary.json?ref=baton-state') return reply({ title: 'Xuất', stage: 'ba', waiting: 'ba' });
+    if (path === '/contents/runs/xuat/state.json?ref=baton-state') return reply(state);
+    if (path.startsWith('/actions/workflows/baton.yml/runs')) return reply({ workflow_runs: runs });
     if (path.endsWith('/dispatches')) { sent = JSON.parse(options.body); return new Response(null, { status: 204 }); }
     if (path.startsWith('/contents/runs/')) return reply(null);
     throw new Error(`unexpected ${path}`);
