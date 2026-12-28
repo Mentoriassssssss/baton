@@ -11,6 +11,8 @@ import urllib.request
 from pathlib import Path
 
 ROLES = ("ba", "sa", "dev", "reviewer")
+PROTECTED = [".github/", ".husky/", ".gitlab-ci.yml", ".baton/"]
+DEFAULT_SKILLS = Path(__file__).resolve().parents[1] / "skills"
 
 
 class FlowError(Exception):
@@ -42,7 +44,7 @@ def load_config(path):
     p.setdefault("container", "")
     if os.environ.get("BATON_REQUIRE_CONTAINER") and not p["container"]:
         raise FlowError("Chạy trên GitHub Actions thì phải đặt project.container, để code do AI viết không đọc được token.")
-    p.setdefault("protected", [".github/", ".husky/", ".gitlab-ci.yml"])
+    p["protected"] = PROTECTED + p.get("protected", [])
     p.setdefault("language", "tiếng Việt")
     cfg["skills_dir"] = str((path.parent / cfg.get("skills_dir", "skills")).resolve())
     return cfg
@@ -94,6 +96,8 @@ class Run:
 
 def load_skill(cfg, role):
     folder = Path(cfg["skills_dir"]) / role
+    if not any(folder.rglob("*.md")):  # a project may replace the skill of only some roles
+        folder = DEFAULT_SKILLS / role
     files = sorted(folder.rglob("*.md"), key=lambda p: (p.name != "SKILL.md", str(p)))
     if not files:
         raise FlowError(f"Không có skill nào trong {folder}")
@@ -117,7 +121,7 @@ class Gateway:
         env = cfg["gateway"].get("api_key_env", "AI_GATEWAY_KEY")
         self.key = os.environ.get(env, "")
         if not self.key:
-            raise FlowError(f"Chưa đặt biến môi trường {env} (API key của gateway)")
+            raise FlowError(f"Chưa có API key của gateway. Trên GitHub: thêm secret {env} cho repo. Trên máy: đặt biến môi trường {env}.")
 
     def system(self, role):
         return COMMON.format(language=self.cfg["project"]["language"]) + "\n\n# SKILL\n\n" + load_skill(self.cfg, role)

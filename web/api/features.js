@@ -1,16 +1,15 @@
-import { SLUG, HttpError, body, dispatch, feature, features, json, projects, route } from '../lib/server.js';
+import { dispatch, getFeature, listFeatures } from '../lib/features.js';
+import { body, json, repoName, route, writableRepo } from '../lib/server.js';
 
-export const GET = route(async (request) => {
+export const GET = route(async (request, gh) => {
+  const repo = repoName(request);
   const slug = new URL(request.url, 'http://localhost').searchParams.get('slug');
-  if (slug === null) {
-    const [list, names] = await Promise.all([features(), projects()]);
-    return json({ features: list, projects: names });
-  }
-  if (!SLUG.test(slug)) throw new HttpError(400, 'Tên không hợp lệ');
-  return json(await feature(slug));
+  if (slug === null) return json(await listFeatures(gh, repo));
+  const [feature] = await Promise.all([getFeature(gh, repo, slug), writableRepo(gh, repo)]);
+  return json(feature);
 });
 
-export const POST = route(async (request) => {
-  await dispatch(await body(request));
+export const POST = route(async (request, gh) => {
+  await dispatch(gh, repoName(request), await body(request));
   return json({ ok: true }, 202);
 });

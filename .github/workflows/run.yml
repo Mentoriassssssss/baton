@@ -1,0 +1,53 @@
+# Workflow dùng chung. Repo của người dùng gọi tới đây, nên nó chạy bằng token, secret và phút Actions của họ.
+name: baton-run
+on:
+  workflow_call:
+    inputs:
+      action: { type: string, required: true }
+      slug: { type: string, required: true }
+      text: { type: string, default: "" }
+      pause: { type: boolean, default: true }
+    secrets:
+      AI_GATEWAY_KEY: { required: false }
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      BATON_ACTION: ${{ inputs.action }}
+      BATON_SLUG: ${{ inputs.slug }}
+      BATON_TEXT: ${{ inputs.text }}
+      BATON_PAUSE: ${{ inputs.pause }}
+      BATON_RUNS: ${{ github.workspace }}/../baton-runs
+      BATON_REPO: ${{ github.workspace }}/../target
+      BATON_STATE_DIR: ${{ github.workspace }}/../baton-state
+      BATON_REQUIRE_CONTAINER: "1"
+      # Chỉ nằm trong biến môi trường. Code do AI viết chạy trong container và không thấy các biến này.
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Lấy Baton
+        uses: actions/checkout@v4
+        with: { repository: Mentoriassssssss/baton, ref: main, persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13" }
+      - name: Chuẩn bị
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config --global credential.helper '!f() { echo username=x-access-token; echo "password=$GH_TOKEN"; }; f'
+          url="https://github.com/$GITHUB_REPOSITORY.git"
+          git clone -q "$url" "$BATON_REPO"
+          if [ -n "$(git ls-remote --heads "$url" baton-state)" ]; then
+            git clone -q --depth 1 --branch baton-state "$url" "$BATON_STATE_DIR"
+          else
+            git init -q -b baton-state "$BATON_STATE_DIR"
+            cd "$BATON_STATE_DIR"
+            git remote add origin "$url"
+            echo '{"git":{"deploymentEnabled":false}}' > vercel.json
+            echo 'Nhánh này do Baton ghi: trạng thái và nhật ký của từng feature. Đừng merge.' > README.md
+            git add . && git commit -qm "state: init" && git push -q origin HEAD:baton-state
+          fi
+      - name: Chạy flow
+        env:
+          AI_GATEWAY_KEY: ${{ secrets.AI_GATEWAY_KEY }}
+        run: python -m baton.action

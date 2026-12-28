@@ -86,17 +86,20 @@ baton/
 
 ```mermaid
 flowchart LR
-    U[Bạn] --> V[Trang web trên Vercel]
-    V -- workflow_dispatch --> G[GitHub Actions: chạy agent]
-    G -- gọi model --> AI[Gateway]
-    G -- nhánh, PR --> T[Repo dự án]
+    U[Người dùng] -- đăng nhập GitHub --> V[Trang web trên Vercel]
+    V -- bằng quyền của người dùng --> G[GitHub Actions trong repo của họ]
+    E[Repo Baton public] -- mã của agent --> G
+    G -- key của họ --> AI[Gateway]
+    G -- nhánh feature, PR --> T[Repo của họ]
     G -- trạng thái --> S[Nhánh baton-state]
     V -- đọc --> S
 ```
 
-- `web/`: giao diện và API trên Vercel, không dùng thư viện ngoài, bảo vệ bằng một mật khẩu.
-- `.github/workflows/baton.yml`: chạy một lượt `new` hoặc `continue`, rồi dừng khi cần bạn duyệt.
-- `projects/<tên>.toml`: cấu hình từng dự án.
+- **Không có database.** GitHub là nơi giữ tài khoản, quyền, trạng thái và key.
+- `web/`: đăng nhập qua GitHub App. Token của người dùng nằm trong cookie đã mã hóa, hết hạn sau 8 giờ, và không lưu trên máy chủ.
+- **Phân quyền:** mọi lệnh gọi GitHub dùng token của chính người đó, và cần quyền ghi vào repo.
+- `.github/workflows/run.yml`: workflow dùng chung mà repo của người dùng gọi tới.
+- Trong repo của người dùng: `.baton/config.toml`, `.github/workflows/baton.yml`, và skill riêng nếu có ở `.baton/skills/<vai trò>/`.
 - `baton/sync.py`, `action.py`: lưu và khôi phục trạng thái, để mỗi lượt chạy trên một máy mới vẫn tiếp tục được.
 
 ### Dữ liệu của mỗi feature
@@ -172,9 +175,8 @@ docs/features/<slug>/03-design.md
 | | `checks` | trống | Lệnh lint, test |
 | | `language` | `tiếng Việt` | Ngôn ngữ tài liệu |
 | | `pass_env` | trống | Biến nhạy cảm mà test thật sự cần |
-| | `repo` | trống | `owner/ten-repo`, cần khi chạy từ web |
 | | `container` | trống | Image Docker chạy setup và checks; bắt buộc khi chạy từ web |
-| | `protected` | `.github/`, `.husky/`, `.gitlab-ci.yml` | Nơi agent không được sửa |
+| | `protected` | trống | Nơi agent không được sửa, thêm vào `.github/`, `.husky/`, `.gitlab-ci.yml`, `.baton/` |
 | `limits` | `max_questions` | 5 | Số câu hỏi tối đa của BA |
 | | `max_tasks` | 12 | Số task tối đa |
 | | `fix_attempts` | 3 | Số lần dev tự sửa khi kiểm tra lỗi |
@@ -185,7 +187,7 @@ docs/features/<slug>/03-design.md
 | | `check_timeout` | 900 giây | Thời gian tối đa mỗi lệnh kiểm tra |
 | | `diff_chars` | 120.000 | Độ dài diff tối đa gửi cho reviewer |
 
-Ở mức gốc của file có thêm `skills_dir`, mặc định là `skills`.
+Ở mức gốc của file có thêm `skills_dir`, mặc định là `skills`. Vai trò nào không có skill riêng thì dùng bộ mặc định.
 
 ## 8. Lệnh sử dụng
 
@@ -217,6 +219,8 @@ Agent không có công cụ chạy lệnh tùy ý.
 - Nội dung repo và ý tưởng được khai báo là dữ liệu, không phải chỉ thị cho AI.
 
 **Rủi ro còn lại**
+- Mọi repo người dùng chạy mã từ nhánh `main` của Baton. Ai ghi được vào nhánh đó thì chạm được tới key và token của họ.
+- Repo public thì ý tưởng, thiết kế và nhật ký cũng public.
 - `checks` chạy code do AI viết. Đặt `project.container` thì code chỉ thấy thư mục dự án; không đặt thì nó đọc được file trên máy. Cả hai trường hợp vẫn dùng được mạng.
 - Mã nguồn được gửi tới gateway. Chỉ dùng với dự án được phép.
 - Nên bật branch protection cho nhánh gốc và bắt buộc có người approve.
@@ -235,7 +239,7 @@ Agent không có công cụ chạy lệnh tùy ý.
 
 ## 12. Tình trạng và giới hạn hiện tại
 
-**Đã kiểm chứng:** 9 test cho engine và 5 test cho API web đạt trên Linux, dùng git thật, còn gateway và GitHub là giả. Giao diện đã bấm thử bằng dữ liệu mẫu.
+**Đã kiểm chứng:** 9 test cho engine và 8 test cho API web đạt trên Linux, dùng git thật, còn gateway và GitHub là giả. Giao diện đã bấm thử bằng dữ liệu mẫu.
 
 **Chưa kiểm chứng:** model thật, GitHub Actions thật, Vercel thật, Docker, Windows.
 
@@ -250,19 +254,14 @@ Agent không có công cụ chạy lệnh tùy ý.
 
 ## 13. Quyết định còn mở và lộ trình
 
-**Cần bạn chốt**
-
-| Câu hỏi | Ảnh hưởng |
-|---|---|
-| Dùng Claude API, Claude Code (`claude -p`) hay gateway của DigiEx? | Phần gọi model trong `core.py`. Gateway của DigiEx cần admin cấp key và cho phép |
-| GitHub hay GitLab? | Phần tạo PR trong `stages.py` |
-| Dùng một mình hay cả team? | Có cần giao diện web, đăng nhập và phân quyền không |
+**Đã chốt**
+- Mỗi người dùng key AI của mình. Ai có tài khoản GitHub cũng đăng nhập được.
+- Dự án nằm trên GitHub; mỗi repo tự chọn gateway theo chuẩn OpenAI.
 
 **Lộ trình đề xuất**
 1. Chạy thử trên repo phụ với model thật, bật `--pause`, chỉnh skill theo kết quả.
 2. Cho dev đọc nhận xét của bạn trên PR và sửa tiếp.
-3. Nếu cả team dùng: đăng nhập bằng GitHub thay cho mật khẩu chung.
-4. Nếu đưa vào ý tưởng lớn: thêm bước PM cắt thành nhiều feature trước BA.
+3. Nếu đưa vào ý tưởng lớn: thêm bước PM cắt thành nhiều feature trước BA.
 
 ## Phụ lục A. Định dạng kết quả
 
@@ -389,9 +388,9 @@ Mỗi nhận xét nêu tình huống cụ thể gây lỗi và dòng mã. Không
 ## Phụ lục C. Cấu hình mẫu
 
 ```toml
-# Chạy trên máy: chép thành flow.toml.
-# Chạy từ web: chép thành projects/<tên-dự-án>.toml và giữ skills_dir bên dưới.
-skills_dir = "skills"                     # trong projects/ thì ghi "../skills"
+# Chạy trên máy: chép thành flow.toml rồi điền.
+# Chạy từ web: Baton tự tạo file này ở .baton/config.toml trong repo dự án.
+skills_dir = "skills"                     # role nào không có skill riêng thì dùng bộ mặc định
 
 [gateway]
 base_url = "https://gateway-cua-ban/v1"   # chuẩn OpenAI, tool tự thêm /chat/completions
@@ -404,7 +403,6 @@ dev = "TEN-MODEL"
 reviewer = "TEN-MODEL"                    # nên khác model của dev để không cùng điểm mù
 
 [project]
-repo = ""                                 # "owner/ten-repo", cần khi chạy từ web
 container = ""                            # image Docker để chạy setup và checks, ví dụ "node:22"; bắt buộc khi chạy từ web
 base = "main"
 remote = "origin"

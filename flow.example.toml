@@ -1,6 +1,6 @@
-# Chạy trên máy: chép thành flow.toml.
-# Chạy từ web: chép thành projects/<tên-dự-án>.toml và giữ skills_dir bên dưới.
-skills_dir = "skills"                     # trong projects/ thì ghi "../skills"
+# Chạy trên máy: chép thành flow.toml rồi điền.
+# Chạy từ web: Baton tự tạo file này ở .baton/config.toml trong repo dự án.
+skills_dir = "skills"                     # role nào không có skill riêng thì dùng bộ mặc định
 
 [gateway]
 base_url = "https://gateway-cua-ban/v1"   # chuẩn OpenAI, tool tự thêm /chat/completions
@@ -13,7 +13,6 @@ dev = "TEN-MODEL"
 reviewer = "TEN-MODEL"                    # nên khác model của dev để không cùng điểm mù
 
 [project]
-repo = ""                                 # "owner/ten-repo", cần khi chạy từ web
 container = ""                            # image Docker để chạy setup và checks, ví dụ "node:22"; bắt buộc khi chạy từ web
 base = "main"
 remote = "origin"

@@ -20,6 +20,8 @@ input:not([type=checkbox]), select, textarea { width: 100%; font: inherit; color
 input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--go); }
 textarea { min-height: 130px; resize: vertical; }
 button { font: inherit; font-weight: 600; min-height: 44px; padding: 9px 18px; border-radius: 7px; border: 1px solid var(--go); background: var(--go); color: var(--on-go); cursor: pointer; }
+a.button { display: inline-block; min-height: 44px; padding: 10px 18px; border-radius: 7px; background: var(--go); color: var(--on-go); font-weight: 600; text-decoration: none; }
+.hint { font-size: .92rem; margin: 5px 0 0; } .card.warn { border-color: var(--warn); } ol { padding-left: 22px; } ol li { margin-bottom: 8px; }
 button.quiet { background: none; color: var(--ink); border-color: var(--line); min-height: 36px; padding: 5px 13px; }
 button:disabled { opacity: .55; cursor: wait; }
 :focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }

@@ -7,7 +7,7 @@ Tool không merge, không deploy, không đụng tới thư mục làm việc c�
 ## Hai cách chạy
 
 - **Trên máy bạn:** phần Cài và Dùng bên dưới.
-- **Từ web:** giao diện trên Vercel, agent chạy bằng GitHub Actions. Xem [Triển khai web](#triển-khai-web).
+- **Từ web:** đăng nhập bằng GitHub, agent chạy bằng GitHub Actions trong repo của từng người. Xem [Bản web](#bản-web).
 
 ## Cài
 
@@ -53,21 +53,27 @@ python -m baton status
 - Nội dung repo được gửi tới gateway. Chỉ dùng với dự án được phép.
 - Bật branch protection cho `main` và bắt buộc có người approve.
 
-## Triển khai web
+## Bản web
 
-1. **Repo:** đẩy thư mục này lên một repo GitHub **private**. Ý tưởng, thiết kế và nhật ký được lưu ở nhánh `baton-state` của repo đó.
-2. **Dự án:** chép `flow.example.toml` thành `projects/<ten>.toml`, đặt `skills_dir = "../skills"`, `project.repo`, `project.container`, gateway và model.
-   `setup` và mỗi lệnh `checks` chạy trong container riêng, chỉ thư mục dự án được giữ lại. Thư viện phải cài vào trong đó, ví dụ `npm ci`, hoặc `python -m venv .venv` với `.venv` nằm trong `.gitignore`.
-3. **Secrets của repo** (Settings → Secrets and variables → Actions):
-   - `AI_GATEWAY_KEY`: key của gateway.
-   - `TARGET_TOKEN`: fine-grained token, chỉ chọn các repo dự án, quyền Contents và Pull requests: Read and write.
-4. **Vercel:** import repo, đặt **Root Directory** là `web`, thêm biến môi trường:
-   - `APP_PASSWORD`: mật khẩu vào trang, ít nhất 16 ký tự.
-   - `GITHUB_REPO`: `owner/ten-repo` của repo này.
-   - `GITHUB_TOKEN`: fine-grained token chỉ cho repo này, quyền Contents: Read-only và Actions: Read and write.
-   - `GITHUB_BRANCH`: chỉ cần khi nhánh chính không phải `main`.
+### Người dùng
+1. Đăng nhập bằng GitHub, cài Baton cho repo muốn dùng.
+2. Điền cấu hình. Baton mở một PR thêm `.baton/config.toml` và `.github/workflows/baton.yml`.
+3. Thêm secret `AI_GATEWAY_KEY`, bật "Allow GitHub Actions to create and approve pull requests", rồi merge PR.
+4. Nhập ý tưởng.
 
-Trang chỉ có một mật khẩu chung. Ai có mật khẩu đều chạy được agent bằng tiền của bạn.
+Phút Actions và tiền AI tính vào tài khoản của chủ repo. Trạng thái nằm ở nhánh `baton-state` của repo đó, nên **repo public thì ý tưởng và nhật ký cũng public**.
+PR do GitHub Actions tạo có thể không tự kích hoạt CI của repo; khi đó đóng rồi mở lại PR.
+
+### Người vận hành
+1. Repo Baton phải **public**, vì workflow trong repo của người khác gọi tới `.github/workflows/run.yml` ở đây.
+2. Tạo GitHub App bằng [liên kết điền sẵn này](https://github.com/settings/apps/new?name=baton-flow&description=T%E1%BB%AB+%C3%BD+t%C6%B0%E1%BB%9Fng+t%E1%BB%9Bi+Pull+Request&url=https%3A%2F%2Fbaton-drab.vercel.app&callback_urls%5B%5D=https%3A%2F%2Fbaton-drab.vercel.app%2Fapi%2Fauth%2Fcallback&setup_url=https%3A%2F%2Fbaton-drab.vercel.app&public=true&webhook_active=false&contents=write&actions=write&workflows=write&pull_requests=write&metadata=read). Quyền: Contents, Actions, Workflows, Pull requests (ghi). Không cần webhook hay private key.
+3. Vercel, Root Directory là `web`, biến môi trường:
+   - `GITHUB_APP_SLUG`: tên trong địa chỉ `github.com/apps/<tên>`.
+   - `GITHUB_APP_CLIENT_ID`
+   - `GITHUB_APP_CLIENT_SECRET`: cũng dùng để mã hóa phiên đăng nhập; đổi nó thì mọi người phải đăng nhập lại.
+
+Ai ghi được vào nhánh `main` của repo này đều thay đổi được đoạn mã chạy bằng key và token của mọi người dùng. Hãy bảo vệ nhánh `main` và bật xác thực hai lớp.
+Đổi tên hoặc fork repo thì sửa `ENGINE` trong `web/lib/server.js` và `repository` trong `.github/workflows/run.yml`.
 
 ## Test
 

@@ -273,7 +273,15 @@ def stage_pr(cfg, run):
     if not found:
         args = ["gh", "pr", "create", "--base", cfg["project"]["base"], "--head", run["branch"],
                 "--title", run["ba"]["title"], "--body-file", "-"]
-        sh(args + ([] if run["ready"] else ["--draft"]), tree, stdin=pr_body(cfg, run))
+        try:
+            sh(args + ([] if run["ready"] else ["--draft"]), tree, stdin=pr_body(cfg, run))
+        except FlowError as e:
+            if "not permitted to create" in str(e):
+                raise FlowError("Repo chưa cho GitHub Actions tạo PR. Vào Settings → Actions → General, bật "
+                                "'Allow GitHub Actions to create and approve pull requests', rồi chạy tiếp.") from None
+            if "draft pull requests are not supported" not in str(e).lower():
+                raise
+            sh([*args[:-1], "-", "--title", "[NHÁP] " + run["ba"]["title"]], tree, stdin=pr_body(cfg, run))
         found = json.loads(sh(["gh", "pr", "list", "--head", run["branch"], "--state", "open", "--json", "number,url"], tree))
         if not found:
             raise FlowError("Đã tạo PR nhưng GitHub chưa trả về. Chạy continue để thử lại.")

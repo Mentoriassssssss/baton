@@ -185,11 +185,11 @@ checks = [{json.dumps(CHECK)}]
         """What GitHub Actions does: every run starts with a fresh clone and only the state branch."""
         self.script = {"ba": [ba()], "sa": [SA], "dev": [tool("write_file", path="calc.py", content=GOOD), "x"], "rev": [review("nit")]}
         self.sh("git", "init", "-q", "--bare", str(self.dir / "tool.git"), cwd=self.dir)
-        (self.dir / "projects").mkdir()
-        self.cfg.rename(self.dir / "projects/shop.toml")
-        old = os.getcwd()
-        self.addCleanup(os.chdir, old)
-        os.chdir(self.dir)
+        (self.repo / ".baton").mkdir()
+        (self.repo / ".baton/config.toml").write_text(self.cfg.read_text().split("\n", 1)[1])
+        self.sh("git", "add", ".")
+        self.sh("git", "commit", "-qm", "baton")
+        self.sh("git", "push", "-q", "origin", "HEAD:main")
         for i, action in enumerate(("new", "continue", "continue")):
             state, clone = self.dir / f"state{i}", self.dir / f"clone{i}"
             if i == 0:
@@ -199,13 +199,13 @@ checks = [{json.dumps(CHECK)}]
                 self.sh("git", "clone", "-q", "-b", "baton-state", str(self.dir / "tool.git"), str(state), cwd=self.dir)
             self.sh("git", "clone", "-q", str(self.dir / "remote.git"), str(clone), cwd=self.dir)
             env = {**os.environ, "PYTHONPATH": str(ROOT), "BATON_STATE_DIR": str(state), "BATON_RUNS": str(self.dir / f"runs{i}"),
-                   "BATON_REPO": str(clone), "BATON_ACTION": action, "BATON_PROJECT": "shop", "BATON_SLUG": "sub", "BATON_PAUSE": "true",
+                   "BATON_REPO": str(clone), "BATON_ACTION": action, "BATON_SLUG": "sub", "BATON_PAUSE": "true",
                    "BATON_TEXT": IDEA if i == 0 else "", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
             p = subprocess.run([sys.executable, "-m", "baton.action"], cwd=self.dir, env=env, capture_output=True, text=True)
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertNotIn("Không lưu được", p.stderr)
         summary = json.loads(self.sh("git", "show", "baton-state:runs/sub/summary.json", cwd=self.dir / "tool.git"))
-        self.assertEqual((summary["stage"], summary["project"], summary["pr"]["number"]), ("done", "shop", 7))
+        self.assertEqual((summary["stage"], summary["pr"]["number"]), ("done", 7))
         self.assertTrue((self.dir / "create.json").exists())
 
     def test_checks_run_in_container(self):
@@ -226,7 +226,7 @@ checks = [{json.dumps(CHECK)}]
         (self.repo / ".env").write_text("SECRET=needle")
         os.symlink("/etc", self.repo / "out")
         box = Toolbox(cfg, self.repo, write=True)
-        for path in ("../x", "/etc/passwd", ".git/config", ".env", "out/passwd", ".github/workflows/a.yml"):
+        for path in ("../x", "/etc/passwd", ".git/config", ".env", "out/passwd", ".github/workflows/a.yml", ".baton/config.toml"):
             self.assertTrue(box.run("write_file", json.dumps({"path": path, "content": "x"})).startswith("Lỗi"), path)
         for path in ("../remote.git/HEAD", ".env", "out/passwd"):
             self.assertTrue(box.run("read_file", json.dumps({"path": path})).startswith("Lỗi"), path)
