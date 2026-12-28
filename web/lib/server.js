@@ -13,7 +13,7 @@ export const json = (body, status = 200, headers = {}) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 
 export function env(name) {
-  const value = process.env[name];
+  const value = process.env[name]?.trim(); // a pasted secret often brings a line break along
   if (!value) throw new HttpError(500, `Baton chưa cấu hình xong: thiếu ${name} trên Vercel`);
   return value;
 }

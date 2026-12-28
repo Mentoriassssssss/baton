@@ -97,6 +97,7 @@ flowchart LR
 
 - **Không có database.** GitHub là nơi giữ tài khoản, quyền, trạng thái và key.
 - `web/`: đăng nhập qua GitHub App. Token của người dùng nằm trong cookie đã mã hóa, hết hạn sau 8 giờ, và không lưu trên máy chủ.
+- **Project** là file `project.json` ở nhánh `baton-state` của repo được nối, nên ai có quyền ghi vào repo thì cùng thấy project đó. Gỡ project chỉ xóa file này.
 - **Phân quyền:** mọi lệnh gọi GitHub dùng token của chính người đó, và cần quyền ghi vào repo.
 - `.github/workflows/run.yml`: workflow dùng chung mà repo của người dùng gọi tới.
 - Trong repo của người dùng: `.baton/config.toml`, `.github/workflows/baton.yml`, và skill riêng nếu có ở `.baton/skills/<vai trò>/`.
@@ -239,12 +240,13 @@ Agent không có công cụ chạy lệnh tùy ý.
 
 ## 12. Tình trạng và giới hạn hiện tại
 
-**Đã kiểm chứng:** 9 test cho engine và 8 test cho API web đạt trên Linux, dùng git thật, còn gateway và GitHub là giả. Giao diện đã bấm thử bằng dữ liệu mẫu.
+**Đã kiểm chứng:** 9 test cho engine và 10 test cho API web đạt trên Linux, dùng git thật, còn gateway và GitHub là giả. Giao diện đã bấm thử bằng dữ liệu mẫu.
 
 **Chưa kiểm chứng:** model thật, GitHub Actions thật, Vercel thật, Docker, Windows.
 
 **Giới hạn đã biết**
-- Chỉ hỗ trợ GitHub.
+- Chỉ hỗ trợ GitHub. Mỗi project nối với một repo.
+- Góp ý cho cả tài liệu, chưa Accept/Reject từng đoạn.
 - Nếu `checks` đã lỗi sẵn trước feature, dev vẫn bị yêu cầu sửa và PR sẽ là nháp khi chưa hết lỗi. Nên làm sạch nhánh gốc trước.
 - Để trống `checks` thì không có gì chứng minh code chạy đúng.
 - Không tự cập nhật khi nhánh gốc có commit mới; xung đột do bạn xử lý trên PR.

@@ -1,3 +1,4 @@
+import { readProject } from './projects.js';
 import { HttpError, SLUG, STATE, writableRepo } from './server.js';
 
 const WORKFLOW = '/actions/workflows/baton.yml';
@@ -21,31 +22,46 @@ async function latestRuns(gh, repo) {
   return latest;
 }
 
-export async function listFeatures(gh, repo) {
-  const [info, folders, runs] = await Promise.all([
-    writableRepo(gh, repo), gh(`/repos/${repo}/contents/runs?ref=${STATE}`, { optional: true }), latestRuns(gh, repo)]);
+const pick = (state) => {
+  const { idea, stage, waiting, error, tokens, ba, sa, tasks_done, review, checks, ready, pr } = state;
+  return { idea, stage, waiting, error, tokens, ba, sa, tasks_done, review, checks, ready, pr };
+};
+
+/** The few settings the page shows. The runner reads the real file; this only looks for simple `key = "text"` lines. */
+function readConfig(text) {
+  const value = (key) => {
+    const found = new RegExp(`^${key}\\s*=\\s*("(?:[^"\\\\]|\\\\.)*")`, 'm').exec(text ?? '');
+    try { return found ? JSON.parse(found[1]) : ''; } catch { return ''; }
+  };
+  return Object.fromEntries(['base_url', 'ba', 'sa', 'dev', 'reviewer', 'container'].map((k) => [k, value(k)]));
+}
+
+export async function getProject(gh, repo) {
+  const [info, project] = await Promise.all([writableRepo(gh, repo), readProject(gh, repo)]);
+  if (!project) throw new HttpError(404, 'Repo này chưa gắn với project nào');
+  const base = { ...project, repo, private: info.private, branch: info.default_branch };
+  const [folders, runs, config, skills] = await Promise.all([
+    gh(`/repos/${repo}/contents/runs?ref=${STATE}`, { optional: true }), latestRuns(gh, repo),
+    gh(`/repos/${repo}/contents/.baton/config.toml`, { raw: true, optional: true }), gh(`/repos/${repo}/contents/.baton/skills`, { optional: true })]);
   if (!runs) {
     const [setup] = await gh(`/repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${info.owner.login}:baton/setup`)}`);
-    return { configured: false, setup: setup?.html_url ?? null, private: info.private };
+    return { ...base, configured: false, setup: setup?.html_url ?? null, features: [] };
   }
   const saved = (folders ?? []).filter((f) => f.type === 'dir' && SLUG.test(f.name)).map((f) => f.name);
   const slugs = [...new Set([...runs.keys(), ...saved])].slice(0, 60);
-  const features = await Promise.all(slugs.map(async (slug) => ({
-    title: slug, stage: 'ba', waiting: '',
-    ...(saved.includes(slug) ? await stateFile(gh, repo, slug, 'summary.json') : {}),
-    slug, run: runs.get(slug) ?? null,
-  })));
-  return { configured: true, private: info.private, branch: info.default_branch, features };
+  const features = await Promise.all(slugs.map(async (slug) => {
+    const state = saved.includes(slug) ? await stateFile(gh, repo, slug, 'state.json') : null;
+    return { stage: 'ba', waiting: '', ...(state ? pick(state) : {}), slug, run: runs.get(slug) ?? null };
+  }));
+  return { ...base, configured: true, config: readConfig(config), skills: (Array.isArray(skills) ? skills : []).map((x) => x.name), features };
 }
 
 export async function getFeature(gh, repo, slug) {
   if (!SLUG.test(slug)) throw new HttpError(400, 'Tên không hợp lệ');
-  const [state, runs] = await Promise.all([stateFile(gh, repo, slug, 'state.json'), latestRuns(gh, repo)]);
+  const [, state, runs] = await Promise.all([writableRepo(gh, repo), stateFile(gh, repo, slug, 'state.json'), latestRuns(gh, repo)]);
   const run = runs?.get(slug) ?? null;
   if (!state && !run) throw new HttpError(404, 'Không có feature này');
-  if (!state) return { slug, stage: 'ba', waiting: '', run };
-  const { idea, stage, waiting, error, tokens, ba, sa, tasks_done, review, checks, ready, pr } = state;
-  return { slug, idea, stage, waiting, error, tokens, ba, sa, tasks_done, review, checks, ready, pr, run };
+  return { stage: 'ba', waiting: '', ...(state ? pick(state) : {}), slug, run };
 }
 
 export async function dispatch(gh, repo, { action, slug, text = '', pause = true }) {

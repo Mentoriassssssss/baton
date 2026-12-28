@@ -3,12 +3,13 @@ import { beforeEach, test } from 'node:test';
 import * as callback from '../api/auth/callback.js';
 import * as login from '../api/auth/login.js';
 import * as features from '../api/features.js';
-import * as repos from '../api/repos.js';
+import * as projects from '../api/projects.js';
 import * as setup from '../api/setup.js';
 import { sessionCookie } from '../lib/server.js';
 import { configFile } from '../lib/setup.js';
 
 const SETUP = { base_url: 'https://ai.test/v1', ba: 'm1', sa: 'm1', dev: 'm1', reviewer: 'm2', container: 'node:22', setup: 'npm ci', checks: ['npm test -- --name "a\\b"'] };
+const PROJECT = { sha: 'p1', content: Buffer.from(JSON.stringify({ name: 'Cửa hàng', created: '2026-12-28' })).toString('base64') };
 let gh, calls, tokens;
 
 beforeEach(() => {
@@ -18,6 +19,7 @@ beforeEach(() => {
     '/repos/me/shop': { permissions: { push: true }, default_branch: 'main', private: true, owner: { login: 'me' } },
     '/repos/me/shop/actions/workflows/baton.yml/runs?per_page=50': { workflow_runs: [] },
     '/repos/me/shop/pulls?state=open&head=me%3Abaton%2Fsetup': [],
+    '/repos/me/shop/contents/project.json?ref=baton-state': PROJECT,
   };
   globalThis.fetch = async (url, options = {}) => {
     if (String(url) === 'https://github.com/login/oauth/access_token') {
@@ -56,12 +58,12 @@ test('sign-in keeps the token out of reach and checks the state', async () => {
   const session = good.headers.getSetCookie().find((c) => c.startsWith('__Host-session'));
   assert.match(session, /HttpOnly; Secure; SameSite=Strict/);
   assert.ok(!session.includes('user-token'));
-  assert.equal((await features.GET(request('features?repo=me/shop', { cookie: pair(session) }))).status, 200);
+  assert.equal((await projects.GET(request('projects?repo=me/shop', { cookie: pair(session) }))).status, 200);
   assert.ok(tokens.every((t) => t === 'Bearer user-token'));
 });
 
 test('rejects missing, changed and expired sessions', async () => {
-  const status = async (cookie) => (await features.GET(request('features?repo=me/shop', { cookie }))).status;
+  const status = async (cookie) => (await projects.GET(request('projects?repo=me/shop', { cookie }))).status;
   assert.equal(await status(''), 401);
   const cookie = me();
   assert.equal(await status(cookie.slice(0, -4) + 'AAAA'), 401);
@@ -75,7 +77,7 @@ test('rejects missing, changed and expired sessions', async () => {
 
 test('repo names cannot reach other GitHub paths', async () => {
   for (const repo of ['', 'me', 'me/shop/x', '../user', 'me/..', 'me/a?b', 'me/a%2Fb']) {
-    assert.equal((await features.GET(request(`features?repo=${encodeURIComponent(repo)}`, { cookie: me() }))).status, 400, repo);
+    assert.equal((await projects.GET(request(`projects?repo=${encodeURIComponent(repo)}`, { cookie: me() }))).status, 400, repo);
   }
   assert.equal(tokens.length, 0);
 });
@@ -83,20 +85,60 @@ test('repo names cannot reach other GitHub paths', async () => {
 test('needs write access', async () => {
   gh['/repos/me/shop'].permissions.push = false;
   gh['/repos/me/shop/contents/runs/xuat/state.json?ref=baton-state'] = { stage: 'ba' };
-  assert.equal((await features.GET(request('features?repo=me/shop', { cookie: me() }))).status, 403);
+  assert.equal((await projects.GET(request('projects?repo=me/shop', { cookie: me() }))).status, 403);
   assert.equal((await features.GET(request('features?repo=me/shop&slug=xuat', { cookie: me() }))).status, 403);
   assert.equal((await setup.POST(request('setup?repo=me/shop', { cookie: me(), data: SETUP }))).status, 403);
   assert.equal(calls.length, 0);
 });
 
-test('lists only repos the visitor can write to', async () => {
+test('lists projects, and the repos that can still be linked', async () => {
+  const repo = (full_name, push = true) => ({ full_name, private: true, permissions: { push } });
   gh['/user'] = { login: 'me' };
   gh['/user/installations?per_page=100'] = { installations: [{ id: 1 }, { id: 2, suspended_at: 'x' }] };
-  gh['/user/installations/1/repositories?per_page=100'] = { total_count: 2, repositories: [
-    { full_name: 'me/shop', private: true, permissions: { push: true } }, { full_name: 'other/read', permissions: { push: false } }] };
-  const data = await (await repos.GET(request('repos', { cookie: me() }))).json();
-  assert.deepEqual(data.repos, [{ name: 'me/shop', private: true }]);
+  gh['/user/installations/1/repositories?per_page=100'] = { repositories: [repo('me/shop'), repo('me/blog'), repo('other/read', false)] };
+  gh['/graphql'] = { data: { r0: { file: { text: 'hỏng' } }, r1: { file: { text: '{"name":"Cửa hàng"}' }, runs: { entries: [{ name: 'a' }] } } } };
+  const data = await (await projects.GET(request('projects', { cookie: me() }))).json();
+  assert.deepEqual(data.projects, [{ name: 'Cửa hàng', description: '', created: '', repo: 'me/shop', private: true, features: 1 }]);
+  assert.deepEqual(data.repos, [{ name: 'me/blog', private: true }]);
   assert.equal(data.install, 'https://github.com/apps/baton-app/installations/new');
+  assert.ok(!calls[0][2].query.includes('other'));
+});
+
+test('creates, renames and removes a project', async () => {
+  const post = async (data) => (await projects.POST(request('projects?repo=me/shop', { cookie: me(), data }))).status;
+  const file = '/repos/me/shop/contents/project.json';
+  gh[`PUT ${file}`] = {}; gh[`DELETE ${file}`] = {};
+  assert.equal(await post({ name: '  ' }), 400);
+  assert.equal(await post({ name: 'Tên mới' }), 200);
+  let [method, path, sent] = calls.pop();
+  assert.deepEqual([method, path, sent.sha, sent.branch], ['PUT', file, 'p1', 'baton-state']);
+  assert.deepEqual(JSON.parse(Buffer.from(sent.content, 'base64')), { name: 'Tên mới', description: '', created: '2026-12-28' });
+  assert.equal(await post({ remove: true }), 200);
+  assert.deepEqual(calls.pop().slice(0, 2), ['DELETE', file]);
+  delete gh['/repos/me/shop/contents/project.json?ref=baton-state'];
+  Object.assign(gh, { '/repos/me/shop/git/trees': { sha: 't' }, '/repos/me/shop/git/commits': { sha: 'c' }, '/repos/me/shop/git/refs': {} });
+  calls.length = 0;
+  assert.equal(await post({ name: 'Mới' }), 200);
+  assert.deepEqual(calls.map((c) => c[1].split('/').pop()), ['trees', 'commits', 'refs']);
+  assert.deepEqual(calls[1][2].parents, []);
+  assert.equal(calls[2][2].ref, 'refs/heads/baton-state');
+  gh['/repos/me/shop'].permissions.push = false;
+  assert.equal(await post({ name: 'x' }), 403);
+  assert.equal(await post({ remove: true }), 403);
+});
+
+test('a project shows its features and settings, without internal paths', async () => {
+  Object.assign(gh, {
+    '/repos/me/shop/contents/runs?ref=baton-state': [{ type: 'dir', name: 'xuat' }],
+    '/repos/me/shop/contents/runs/xuat/state.json?ref=baton-state': { stage: 'ba', waiting: 'ba', repo: '/secret', config: '/secret' },
+  });
+  const plain = globalThis.fetch;
+  globalThis.fetch = (url, o) => (String(url).endsWith('/contents/.baton/config.toml') ? new Response(configFile(SETUP, 'main')) : plain(url, o));
+  const text = await (await projects.GET(request('projects?repo=me/shop', { cookie: me() }))).text();
+  const data = JSON.parse(text);
+  assert.deepEqual([data.name, data.configured, data.features[0].slug, data.features[0].waiting], ['Cửa hàng', true, 'xuat', 'ba']);
+  assert.deepEqual(data.config, { base_url: SETUP.base_url, ba: 'm1', sa: 'm1', dev: 'm1', reviewer: 'm2', container: 'node:22' });
+  assert.ok(!text.includes('/secret'));
 });
 
 test('starts and continues a feature', async () => {
@@ -122,7 +164,8 @@ test('starts and continues a feature', async () => {
 
 test('opens one setup pull request', async () => {
   delete gh['/repos/me/shop/actions/workflows/baton.yml/runs?per_page=50'];
-  assert.deepEqual(await (await features.GET(request('features?repo=me/shop', { cookie: me() }))).json(), { configured: false, setup: null, private: true });
+  const before = await (await projects.GET(request('projects?repo=me/shop', { cookie: me() }))).json();
+  assert.deepEqual([before.configured, before.setup, before.features], [false, null, []]);
   const git = '/repos/me/shop/git';
   Object.assign(gh, { [`${git}/ref/heads/main`]: { object: { sha: 'h' } }, [`${git}/commits/h`]: { tree: { sha: 't' } }, [`${git}/trees`]: { sha: 't2' },
     [`${git}/commits`]: { sha: 'c2' }, [`${git}/refs`]: {}, 'POST /repos/me/shop/pulls': { html_url: 'https://github.com/me/shop/pull/1' } });

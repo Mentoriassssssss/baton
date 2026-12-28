@@ -56,8 +56,8 @@ python -m baton status
 ## Bản web
 
 ### Người dùng
-1. Đăng nhập bằng GitHub, cài Baton cho repo muốn dùng.
-2. Điền cấu hình. Baton mở một PR thêm `.baton/config.toml` và `.github/workflows/baton.yml`.
+1. Đăng nhập bằng GitHub, cài Baton cho repo muốn dùng, rồi tạo project và chọn repo cho nó. Mỗi repo gắn với một project.
+2. Trong Cài đặt project, điền cấu hình agent. Baton mở một PR thêm `.baton/config.toml` và `.github/workflows/baton.yml`.
 3. Thêm secret `AI_GATEWAY_KEY`, bật "Allow GitHub Actions to create and approve pull requests", rồi merge PR.
 4. Nhập ý tưởng.
 

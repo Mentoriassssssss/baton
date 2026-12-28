@@ -8,8 +8,9 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header><a href="#/">Baton</a><button id="logout" class="quiet" hidden>Đăng xuất</button></header>
-<main id="app" aria-live="polite"><p class="muted">Đang tải…</p></main>
+<header id="top"><button id="menu" class="quiet" aria-controls="side" aria-expanded="false">Menu</button><strong>Baton</strong></header>
+<nav id="side" aria-label="Menu chính" hidden></nav>
+<main id="app"><p class="muted">Đang tải…</p></main>
 <script type="module" src="/app.js"></script>
 </body>
 </html>
