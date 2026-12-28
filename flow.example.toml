@@ -1,0 +1,30 @@
+# Chạy trên máy: chép thành flow.toml.
+# Chạy từ web: chép thành projects/<tên-dự-án>.toml và giữ skills_dir bên dưới.
+skills_dir = "skills"                     # trong projects/ thì ghi "../skills"
+
+[gateway]
+base_url = "https://gateway-cua-ban/v1"   # chuẩn OpenAI, tool tự thêm /chat/completions
+api_key_env = "AI_GATEWAY_KEY"            # tên biến môi trường, KHÔNG dán key vào đây
+
+[models]                                  # model cho dev, sa, ba, reviewer phải hỗ trợ tool calling
+ba = "TEN-MODEL"
+sa = "TEN-MODEL"
+dev = "TEN-MODEL"
+reviewer = "TEN-MODEL"                    # nên khác model của dev để không cùng điểm mù
+
+[project]
+repo = ""                                 # "owner/ten-repo", cần khi chạy từ web
+container = ""                            # image Docker để chạy setup và checks, ví dụ "node:22"; bắt buộc khi chạy từ web
+base = "main"
+remote = "origin"
+setup = ""                                # ví dụ "npm ci", chạy một lần trong worktree
+checks = []                               # ví dụ ["npm run lint", "npm test"]
+language = "tiếng Việt"
+pass_env = []                             # biến có tên chứa KEY/TOKEN/SECRET mà test thật sự cần
+
+[limits]
+max_questions = 5
+max_tasks = 12
+fix_attempts = 3                          # số lần dev tự sửa khi kiểm tra lỗi
+review_rounds = 2                         # số vòng reviewer trả về cho dev
+budget_tokens = 3000000                   # chạm mức này thì dừng

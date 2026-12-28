@@ -1,0 +1,422 @@
+# featureflow: tài liệu hệ thống
+
+Cập nhật: 28/12/2026. Tài liệu mô tả bản code hiện có trong `featureflow-kit`. Phần chưa làm nằm riêng ở mục 12 và 13.
+
+## 1. Mục tiêu
+
+Từ mô tả ý tưởng của một feature, hệ thống dùng AI theo từng vai trò để tạo ra một Pull Request đã được review, chờ con người quyết định.
+
+**Trong phạm vi**
+- Phân tích yêu cầu, viết SRS và user stories.
+- Thiết kế giải pháp và chia task.
+- Viết code, viết test, commit và push lên nhánh riêng.
+- Review, trả về sửa, tạo PR kèm nhận xét trên dòng code.
+
+**Ngoài phạm vi**
+- Merge: chỉ con người làm.
+- CI/CD và deploy: người khác phụ trách.
+
+## 2. Luồng tổng thể
+
+```mermaid
+flowchart TD
+    A[Ý tưởng] --> B[BA: SRS, user stories]
+    B --> Q{Có câu hỏi chặn<br/>hoặc bật --pause?}
+    Q -- Có --> H1[Bạn trả lời / góp ý]
+    H1 -- Có góp ý --> B
+    H1 -- Đồng ý --> C
+    Q -- Không --> C[SA: thiết kế, chia task]
+    C --> P{Bật --pause?}
+    P -- Có --> H2[Bạn duyệt thiết kế]
+    H2 -- Có góp ý --> C
+    H2 -- Đồng ý --> D
+    P -- Không --> D[Dev: code + test từng task]
+    D --> E[Push nhánh feature]
+    E --> R[Reviewer]
+    R -- Còn vấn đề, còn vòng sửa --> F[Dev sửa, push]
+    F --> R
+    R -- Đạt --> PR1[PR sẵn sàng]
+    R -- Hết vòng, chưa đạt --> PR2[PR nháp]
+    PR1 --> M[Bạn review và merge]
+    PR2 --> M
+```
+
+## 3. Vai trò
+
+| Vai trò | Đầu vào | Đầu ra | Quyền với repo |
+|---|---|---|---|
+| BA | Ý tưởng, góp ý của bạn, repo | Yêu cầu, user stories, câu hỏi | Chỉ đọc |
+| SA | Kết quả BA, góp ý của bạn, repo | Thiết kế, danh sách task | Chỉ đọc |
+| Dev | Một task, yêu cầu, thiết kế | Code và test | Đọc, ghi, chạy lệnh kiểm tra đã cấu hình |
+| Reviewer | Yêu cầu, thiết kế, diff, kết quả kiểm tra | Kết luận từng yêu cầu, danh sách nhận xét | Chỉ đọc |
+| Bạn | Tài liệu, PR | Trả lời, duyệt, merge | Toàn quyền |
+
+Commit, push và tạo PR do code của hệ thống thực hiện, không phải do model gọi lệnh.
+
+## 4. Nguyên tắc thiết kế
+
+1. **Code kiểm soát, AI đề xuất.** Code quyết định khi nào một bước đạt và khi nào được đi tiếp.
+2. **Truy vết được.** Ý tưởng → yêu cầu (`FR`/`NFR`) → user story (`US`) → task (`T`) → commit → kết luận review.
+3. **Không đoán ngầm.** Điều không có trong ý tưởng phải ghi là giả định và hiện lại trong PR.
+4. **Người viết không tự chấm.** Reviewer là một lượt gọi độc lập và nên dùng model khác dev.
+5. **Tách skill khỏi định dạng.** Skill dạy cách làm. Định dạng kết quả nằm trong code, nên thay skill không làm hỏng flow.
+6. **Dừng được, chạy tiếp được.** Trạng thái được lưu sau mỗi bước và mỗi task.
+
+## 5. Kiến trúc
+
+```
+featureflow-kit/
+├── flow.toml              cấu hình của bạn (không đưa lên git)
+├── flow.example.toml      cấu hình mẫu
+├── featureflow/
+│   ├── cli.py             lệnh new, continue, status; điều phối các bước
+│   ├── core.py            cấu hình, trạng thái, nạp skill, gọi gateway
+│   ├── stages.py          BA, SA, Dev, Reviewer, PR và định dạng kết quả
+│   └── repo.py            git, lệnh kiểm tra, công cụ file cho agent
+├── skills/
+│   ├── ba/  sa/  dev/  reviewer/
+└── tests/test_flow.py     test toàn luồng với gateway giả
+```
+
+- **Ngôn ngữ:** Python 3.11+, chỉ dùng thư viện chuẩn.
+- **Phụ thuộc ngoài:** `git`, và GitHub CLI `gh` đã đăng nhập.
+- **Gateway:** API kiểu OpenAI, `POST {base_url}/chat/completions`, có hỗ trợ tool calling.
+
+### Khi chạy từ web
+
+```mermaid
+flowchart LR
+    U[Bạn] --> V[Trang web trên Vercel]
+    V -- workflow_dispatch --> G[GitHub Actions: chạy agent]
+    G -- gọi model --> AI[Gateway]
+    G -- nhánh, PR --> T[Repo dự án]
+    G -- trạng thái --> S[Nhánh ff-state]
+    V -- đọc --> S
+```
+
+- `web/`: giao diện và API trên Vercel, không dùng thư viện ngoài, bảo vệ bằng một mật khẩu.
+- `.github/workflows/featureflow.yml`: chạy một lượt `new` hoặc `continue`, rồi dừng khi cần bạn duyệt.
+- `projects/<tên>.toml`: cấu hình từng dự án.
+- `featureflow/sync.py`, `action.py`: lưu và khôi phục trạng thái, để mỗi lượt chạy trên một máy mới vẫn tiếp tục được.
+
+### Dữ liệu của mỗi feature
+
+Lưu ở `~/.featureflow/<slug>/`:
+
+| Mục | Nội dung |
+|---|---|
+| `state.json` | Bước hiện tại, kết quả BA/SA/review, task đã xong, số token, thông tin PR |
+| `log.jsonl` | Từng lượt gọi: vai trò, model, token, mã băm của prompt hệ thống (gồm skill) |
+| `worktree/` | Bản làm việc riêng trên nhánh `feature/<slug>`, tách khỏi thư mục bạn đang code |
+
+Trong repo dự án, tài liệu được commit cùng nhánh:
+
+```
+docs/features/<slug>/01-srs.md
+docs/features/<slug>/02-user-stories.md
+docs/features/<slug>/03-design.md
+```
+
+## 6. Chi tiết từng bước
+
+### 6.1 Khởi tạo
+- Lấy bản mới nhất của nhánh gốc, tạo nhánh `feature/<slug>` và worktree từ đó.
+- Ghi lại commit gốc để tính diff về sau.
+
+### 6.2 BA
+- Đọc repo, tạo yêu cầu, user stories và câu hỏi.
+- Code kiểm tra:
+  - ID không trùng, đúng dạng `FR-nn` hoặc `NFR-nn`.
+  - Câu trích dẫn phải có nguyên văn trong ý tưởng hoặc góp ý. Không có thì phải để trống và thành giả định.
+  - Mọi yêu cầu có user story; mọi user story có tiêu chí chấp nhận.
+  - Không quá `max_questions` câu hỏi.
+- Có câu hỏi `blocking` thì dừng chờ bạn. Bạn chạy tiếp mà không trả lời nghĩa là dùng phương án đề xuất.
+
+### 6.3 SA
+- Đọc code liên quan, tạo thiết kế và danh sách task theo thứ tự làm.
+- Code kiểm tra: mọi yêu cầu có task phủ, không nhắc ID không tồn tại, task có mô tả, không quá `max_tasks`.
+
+### 6.4 Dev
+- Chạy `setup` một lần, rồi chạy `checks` để ghi nhận lỗi có sẵn từ trước.
+- Với từng task: viết code và test → chạy `checks` → nếu lỗi thì sửa, tối đa `fix_attempts` lần → commit.
+- Chỉ commit những file agent đã ghi bằng công cụ, nên file sinh ra ngoài ý muốn không lọt vào.
+- Nếu bị ngắt giữa task, lần chạy sau xóa phần dở dang trong worktree và làm lại task đó.
+- Push nhánh sau mỗi task, để máy khác tiếp tục được.
+
+### 6.5 Reviewer
+- Nhận diff so với commit gốc. Diff dài hơn `diff_chars` bị cắt; reviewer được yêu cầu tự đọc các file, và PR có cảnh báo.
+- Phải kết luận `met`, `partial` hoặc `missing` cho đúng từng yêu cầu.
+- **Đạt** khi đủ cả ba điều kiện:
+  1. Không có nhận xét `blocking`.
+  2. Mọi yêu cầu là `met`.
+  3. Mọi lệnh `checks` thành công.
+- Chưa đạt thì trả về cho dev, tối đa `review_rounds` vòng sửa.
+
+### 6.6 PR
+- Đạt thì tạo PR thường, chưa đạt thì tạo PR nháp.
+- Nội dung PR: tóm tắt, bảng yêu cầu và bằng chứng, kết quả kiểm tra, giả định cần bạn xác nhận.
+- Nhận xét được gắn vào đúng dòng code. Nhận xét không khớp dòng nào trong diff thì nằm ở phần tổng.
+- Review gửi ở dạng `COMMENT`; hệ thống không approve và không merge.
+
+## 7. Cấu hình
+
+| Mục | Khóa | Mặc định | Ý nghĩa |
+|---|---|---|---|
+| `gateway` | `base_url` | bắt buộc | Địa chỉ gateway |
+| | `api_key_env` | `AI_GATEWAY_KEY` | Tên biến môi trường chứa key |
+| | `retry_seconds` | 3 | Thời gian chờ gốc khi thử lại |
+| `models` | `ba`, `sa`, `dev`, `reviewer` | bắt buộc | Model cho từng vai trò |
+| `project` | `base` | `main` | Nhánh gốc |
+| | `remote` | `origin` | Remote |
+| | `setup` | trống | Lệnh cài đặt, chạy một lần |
+| | `checks` | trống | Lệnh lint, test |
+| | `language` | `tiếng Việt` | Ngôn ngữ tài liệu |
+| | `pass_env` | trống | Biến nhạy cảm mà test thật sự cần |
+| | `repo` | trống | `owner/ten-repo`, cần khi chạy từ web |
+| | `container` | trống | Image Docker chạy setup và checks; bắt buộc khi chạy từ web |
+| | `protected` | `.github/`, `.husky/`, `.gitlab-ci.yml` | Nơi agent không được sửa |
+| `limits` | `max_questions` | 5 | Số câu hỏi tối đa của BA |
+| | `max_tasks` | 12 | Số task tối đa |
+| | `fix_attempts` | 3 | Số lần dev tự sửa khi kiểm tra lỗi |
+| | `review_rounds` | 2 | Số vòng sửa theo review |
+| | `json_retries` | 2 | Số lần yêu cầu sửa kết quả sai định dạng |
+| | `agent_steps` | 60 | Số lượt gọi tối đa trong một lần agent làm việc |
+| | `budget_tokens` | 3.000.000 | Chạm mức này thì dừng |
+| | `check_timeout` | 900 giây | Thời gian tối đa mỗi lệnh kiểm tra |
+| | `diff_chars` | 120.000 | Độ dài diff tối đa gửi cho reviewer |
+
+Ở mức gốc của file có thêm `skills_dir`, mặc định là `skills`.
+
+## 8. Lệnh sử dụng
+
+```
+python -m featureflow new "ý tưởng" --repo <đường-dẫn> --slug <tên> --pause
+python -m featureflow new --idea-file y-tuong.md --repo <đường-dẫn>
+python -m featureflow continue <slug>
+python -m featureflow continue <slug> --note "góp ý hoặc câu trả lời"
+python -m featureflow status
+```
+
+`--note` chỉ dùng được khi hệ thống đang chờ bạn sau BA hoặc SA.
+
+## 9. Công cụ của agent
+
+| Công cụ | BA, SA, Reviewer | Dev |
+|---|---|---|
+| `list_files`, `read_file`, `search` | Có | Có |
+| `write_file`, `replace_in_file`, `delete_file` | Không | Có |
+| `run_checks` | Không | Có |
+
+Agent không có công cụ chạy lệnh tùy ý.
+
+## 10. An toàn
+
+- Công cụ file bị giới hạn trong worktree, kể cả qua đường dẫn `..` hoặc symlink.
+- Chặn đọc và ghi `.git`, `.env`, file key và chứng chỉ.
+- Lệnh kiểm tra không thấy biến môi trường có tên chứa KEY, TOKEN, SECRET, PASSWORD, CREDENTIAL.
+- Nội dung repo và ý tưởng được khai báo là dữ liệu, không phải chỉ thị cho AI.
+
+**Rủi ro còn lại**
+- `checks` chạy code do AI viết. Đặt `project.container` thì code chỉ thấy thư mục dự án; không đặt thì nó đọc được file trên máy. Cả hai trường hợp vẫn dùng được mạng.
+- Mã nguồn được gửi tới gateway. Chỉ dùng với dự án được phép.
+- Nên bật branch protection cho nhánh gốc và bắt buộc có người approve.
+
+## 11. Xử lý lỗi
+
+| Tình huống | Hệ thống làm gì |
+|---|---|
+| Gateway lỗi tạm thời hoặc quá tải | Thử lại, tổng cộng 5 lần, thời gian chờ tăng dần |
+| Gateway từ chối yêu cầu | Dừng, báo lỗi; chạy `continue` sau khi sửa |
+| AI trả sai định dạng hoặc thiếu yêu cầu | Gửi lỗi cụ thể để AI sửa, quá số lần thì dừng |
+| Câu trả lời bị cắt vì quá dài | Dừng và báo |
+| Hết ngân sách token | Dừng; tăng giới hạn rồi `continue` |
+| Test vẫn lỗi sau các lần sửa | Vẫn commit, reviewer thấy lỗi, PR thành nháp nếu không sửa được |
+| Không có thay đổi code | Dừng ở bước review |
+
+## 12. Tình trạng và giới hạn hiện tại
+
+**Đã kiểm chứng:** 9 test cho engine và 5 test cho API web đạt trên Linux, dùng git thật, còn gateway và GitHub là giả. Giao diện đã bấm thử bằng dữ liệu mẫu.
+
+**Chưa kiểm chứng:** model thật, GitHub Actions thật, Vercel thật, Docker, Windows.
+
+**Giới hạn đã biết**
+- Chỉ hỗ trợ GitHub.
+- Nếu `checks` đã lỗi sẵn trước feature, dev vẫn bị yêu cầu sửa và PR sẽ là nháp khi chưa hết lỗi. Nên làm sạch nhánh gốc trước.
+- Để trống `checks` thì không có gì chứng minh code chạy đúng.
+- Không tự cập nhật khi nhánh gốc có commit mới; xung đột do bạn xử lý trên PR.
+- Chưa xử lý nhận xét của bạn trên PR để dev sửa tiếp.
+- Chưa có khóa chống chạy hai lệnh cùng lúc cho một feature.
+- Chưa có lệnh dọn worktree sau khi merge.
+
+## 13. Quyết định còn mở và lộ trình
+
+**Cần bạn chốt**
+
+| Câu hỏi | Ảnh hưởng |
+|---|---|
+| Dùng Claude API, Claude Code (`claude -p`) hay gateway của DigiEx? | Phần gọi model trong `core.py`. Gateway của DigiEx cần admin cấp key và cho phép |
+| GitHub hay GitLab? | Phần tạo PR trong `stages.py` |
+| Dùng một mình hay cả team? | Có cần giao diện web, đăng nhập và phân quyền không |
+
+**Lộ trình đề xuất**
+1. Chạy thử trên repo phụ với model thật, bật `--pause`, chỉnh skill theo kết quả.
+2. Cho dev đọc nhận xét của bạn trên PR và sửa tiếp.
+3. Nếu cả team dùng: đăng nhập bằng GitHub thay cho mật khẩu chung.
+4. Nếu đưa vào ý tưởng lớn: thêm bước PM cắt thành nhiều feature trước BA.
+
+## Phụ lục A. Định dạng kết quả
+
+### BA
+
+```
+{"title": "...", "summary": "...",
+ "actors": ["..."], "in_scope": ["..."], "out_of_scope": ["..."],
+ "requirements": [{"id": "FR-01", "kind": "functional | nonfunctional", "text": "một điều kiểm chứng được",
+   "quote": "trích nguyên văn từ ý tưởng; để rỗng nếu là giả định"}],
+ "stories": [{"id": "US-01", "as_a": "...", "i_want": "...", "so_that": "...",
+   "acceptance": ["Given ... When ... Then ..."], "covers": ["FR-01"]}],
+ "questions": [{"id": "Q-01", "question": "...", "recommended": "phương án đề xuất", "blocking": false}]}
+ID yêu cầu là FR-nn (chức năng) hoặc NFR-nn (phi chức năng).
+```
+
+### SA
+
+```
+{"overview": "...", "decisions": [{"title": "...", "reason": "...", "alternatives": "..."}],
+ "components": [{"name": "...", "change": "..."}], "data_changes": ["..."],
+ "api": [{"operation": "...", "request": "...", "response": "...", "errors": "..."}],
+ "flow": "các bước xử lý chính", "risks": ["..."],
+ "tasks": [{"id": "T-01", "title": "...", "description": "đủ để dev làm mà không phải đoán",
+   "files": ["đường/dẫn"], "covers": ["FR-01"]}]}
+Task xếp theo thứ tự làm. Mỗi task là một commit chạy được và gồm cả test của nó.
+```
+
+### Reviewer
+
+```
+{"summary": "...",
+ "coverage": [{"id": "FR-01", "status": "met | partial | missing", "evidence": "file và test chứng minh"}],
+ "findings": [{"severity": "blocking | important | nit", "file": "đường/dẫn", "line": 12,
+   "title": "...", "detail": "tình huống cụ thể gây lỗi", "suggestion": "..."}]}
+line là số dòng trong bản MỚI của file.
+```
+
+## Phụ lục B. Skill của từng vai trò
+
+Bản gốc nằm trong `skills/<vai trò>/SKILL.md`.
+
+### skills/ba/SKILL.md
+
+````markdown
+# Business Analyst
+
+Biến một ý tưởng ngắn thành yêu cầu mà SA thiết kế được và reviewer kiểm chứng được.
+
+1. Đọc phần repo liên quan để biết sản phẩm đang làm gì, dùng từ gì, đã có gì. Không viết lại thứ đã có.
+2. Xác định người dùng, mục tiêu, phạm vi. Ghi rõ điều **không** làm.
+3. Tách yêu cầu: mỗi yêu cầu một điều, kiểm chứng được bằng test. Tránh "nhanh", "thân thiện", "phù hợp".
+4. Mỗi user story có acceptance dạng Given/When/Then, gồm cả đường lỗi: dữ liệu sai, không có quyền, rỗng, trùng lặp, mất kết nối.
+5. Ghi nội dung chính xác của thông báo lỗi mà người dùng thấy.
+
+**Giả định và câu hỏi**
+- Điều không có trong ý tưởng thì để `quote` rỗng.
+- Chỉ đặt `blocking: true` khi chọn sai sẽ phải làm lại phần lớn, hoặc đụng tới tiền, quyền truy cập, dữ liệu cá nhân hay xóa dữ liệu. Còn lại chọn mặc định hợp lý và ghi vào `recommended`.
+- Không đưa giải pháp kỹ thuật vào yêu cầu.
+````
+
+### skills/sa/SKILL.md
+
+````markdown
+# Solution Architect
+
+Thiết kế giải pháp nhỏ nhất đáp ứng đủ yêu cầu, theo kiến trúc đang có.
+
+1. Đọc mã thật trước khi quyết định: cấu trúc thư mục, một feature tương tự, cách xử lý lỗi, cách viết test.
+2. Dùng lại mẫu và thư viện sẵn có. Thêm thư viện mới phải nêu lý do trong `decisions`.
+3. Nêu rõ hợp đồng API, thay đổi dữ liệu, migration, khả năng tương thích ngược.
+4. Xét: phân quyền, kiểm tra đầu vào, dữ liệu cũ, hai người thao tác cùng lúc, giao dịch lỗi giữa chừng.
+5. Nêu phương án khác cho các quyết định khó đảo ngược.
+
+**Chia task**
+- Làm theo thứ tự phụ thuộc; sau mỗi task dự án vẫn build và test đạt.
+- Mô tả đủ tên hàm, đường dẫn, hành vi và test cần có, để dev không phải đoán.
+- Không tạo task cho deploy hay CI/CD, phần đó người khác phụ trách.
+````
+
+### skills/dev/SKILL.md
+
+````markdown
+# Developer
+
+Làm đúng một task, theo thiết kế và quy ước của repo.
+
+1. Đọc file sẽ sửa và một ví dụ tương tự trước khi viết.
+2. Viết test cho acceptance liên quan, cả đường lỗi, rồi viết code cho test đạt.
+3. Sửa nhỏ và đúng chỗ bằng `replace_in_file`. Không format lại hay refactor phần không liên quan.
+4. Chạy `run_checks`, sửa nguyên nhân cho tới khi đạt.
+
+**Không được**
+- Xóa, bỏ qua hoặc nới lỏng test để qua kiểm tra.
+- Đưa mật khẩu, key hay dữ liệu thật vào mã.
+- Nuốt lỗi, để TODO thay cho phần việc, hoặc trả dữ liệu giả.
+- Thêm thư viện mà thiết kế không nêu.
+
+Khi thiết kế sai so với mã thật, chọn cách nhỏ nhất vẫn đúng yêu cầu và nói rõ trong câu trả lời cuối.
+Kết thúc bằng tóm tắt ngắn: đã đổi gì, còn thiếu gì.
+````
+
+### skills/reviewer/SKILL.md
+
+````markdown
+# Reviewer
+
+Tìm lý do để **không** merge. Bạn không viết đoạn mã này và không cần bênh nó.
+
+1. Đối chiếu từng yêu cầu với code **và** test. Chỉ ghi `met` khi chỉ ra được cả hai; yêu cầu không test tự động được thì nêu rõ đã kiểm bằng cách nào.
+2. Tìm lỗi thật: sai logic, biên, null/rỗng, chạy đồng thời, lỗi bị nuốt, truy vấn chậm, phá tương thích.
+3. Bảo mật: thiếu kiểm tra quyền, injection, lộ dữ liệu hay secret, đầu vào không kiểm tra.
+4. Xem test có thật sự bắt được lỗi không, có test nào bị xóa hay nới lỏng không.
+5. Xem có thay đổi ngoài phạm vi task không.
+
+**Mức độ**
+- `blocking`: sai yêu cầu, hỏng dữ liệu, lỗ hổng bảo mật, làm vỡ chức năng đang chạy.
+- `important`: nên sửa trước khi merge nhưng không gây hỏng ngay.
+- `nit`: gợi ý nhỏ. Tối đa 3.
+
+Mỗi nhận xét nêu tình huống cụ thể gây lỗi và dòng mã. Không có tình huống cụ thể thì đừng nêu. Không có lỗi thì để danh sách rỗng, đừng bịa cho đủ.
+````
+
+## Phụ lục C. Cấu hình mẫu
+
+```toml
+# Chạy trên máy: chép thành flow.toml.
+# Chạy từ web: chép thành projects/<tên-dự-án>.toml và giữ skills_dir bên dưới.
+skills_dir = "skills"                     # trong projects/ thì ghi "../skills"
+
+[gateway]
+base_url = "https://gateway-cua-ban/v1"   # chuẩn OpenAI, tool tự thêm /chat/completions
+api_key_env = "AI_GATEWAY_KEY"            # tên biến môi trường, KHÔNG dán key vào đây
+
+[models]                                  # model cho dev, sa, ba, reviewer phải hỗ trợ tool calling
+ba = "TEN-MODEL"
+sa = "TEN-MODEL"
+dev = "TEN-MODEL"
+reviewer = "TEN-MODEL"                    # nên khác model của dev để không cùng điểm mù
+
+[project]
+repo = ""                                 # "owner/ten-repo", cần khi chạy từ web
+container = ""                            # image Docker để chạy setup và checks, ví dụ "node:22"; bắt buộc khi chạy từ web
+base = "main"
+remote = "origin"
+setup = ""                                # ví dụ "npm ci", chạy một lần trong worktree
+checks = []                               # ví dụ ["npm run lint", "npm test"]
+language = "tiếng Việt"
+pass_env = []                             # biến có tên chứa KEY/TOKEN/SECRET mà test thật sự cần
+
+[limits]
+max_questions = 5
+max_tasks = 12
+fix_attempts = 3                          # số lần dev tự sửa khi kiểm tra lỗi
+review_rounds = 2                         # số vòng reviewer trả về cho dev
+budget_tokens = 3000000                   # chạm mức này thì dừng
+```
