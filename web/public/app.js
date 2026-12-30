@@ -59,7 +59,7 @@ const linkTo = (repo, f) => el('a', { href: home(repo, `f/${f.slug}`) }, titleOf
 // ---------- menu ----------
 
 const MENU = [
-  ['', 'Tổng quan'], ['ideas', 'Ý tưởng'],
+  ['', 'Tổng quan'], ['gates', 'Cổng duyệt'], ['ideas', 'Ý tưởng'],
   ['Yêu cầu'], ['ba', 'Tài liệu BA'], ['questions', 'Câu hỏi'],
   ['Thiết kế kỹ thuật'], ['sa', 'Tài liệu SA'],
   ['Thực hiện'], ['tasks', 'Bảng task'], ['delivery', 'Tiến độ feature'],
@@ -88,7 +88,7 @@ function showWelcome() {
   known = [];
   const failed = new URLSearchParams(location.search).has('loi');
   app.replaceChildren(el('h1', {}, 'Từ ý tưởng tới Pull Request'),
-    el('p', {}, 'Tạo project, nối với repo GitHub, rồi mô tả feature. AI phân tích yêu cầu, thiết kế, viết code, tự review và mở PR. Bạn duyệt và merge.'),
+    el('p', {}, 'Tạo project, nối với repo GitHub, rồi mô tả feature. AI phân tích yêu cầu, thiết kế, viết code, tự review và mở PR. Bạn duyệt từng lần chuyển giao và là người merge.'),
     list(['Agent chạy bằng GitHub Actions trong repo của bạn.', 'Bạn dùng key AI của mình. Key nằm trong secret của repo, Baton không nhận và không lưu.', 'Bạn chọn từng repo mà Baton được truy cập.']),
     failed ? el('p', { class: 'bad', role: 'alert' }, 'Đăng nhập chưa thành công, hãy thử lại.') : '',
     el('div', { class: 'actions' }, el('a', { class: 'button', href: '/api/auth/login' }, 'Đăng nhập bằng GitHub')));
@@ -131,9 +131,17 @@ async function showProjects() {
 // ---------- pages of a project ----------
 
 const count = (label, value, page, repo) => el('a', { class: 'number', href: home(repo, page) }, el('span', { class: 'muted' }, label), el('strong', {}, String(value)));
-const needsYou = (f) => !f.run?.active && (f.waiting || f.error || f.run?.failed || f.stage === 'done');
+const needsYou = (f) => toDecide(f).length || (!f.run?.active && (f.error || f.run?.failed || f.stage === 'done'));
 const questions = (p) => p.features.flatMap((f) => (f.questions ?? []).map((q) => ({ ...q, feature: f })));
-const waitsFor = (f, q) => q.status === 'open' && f.waiting === q.stage;
+const GATE = { ba: 'BA', sa: 'SA', delivery: 'Delivery' };
+const HOME = { ba: 'ba', sa: 'sa', dev: 'delivery', reviewer: 'delivery', user: '' };
+const SENDER = { ba: 'BA', sa: 'SA', dev: 'Dev', reviewer: 'Reviewer', user: 'Bạn' };
+const pendingOf = (f) => (f.tickets ?? []).filter((t) => t.status === 'pending');
+const decidedOf = (f, t) => (f.inbox ?? []).find((d) => d.ticket === t.id);
+const toDecide = (f) => pendingOf(f).filter((t) => !decidedOf(f, t));
+/** The document of BA or SA that is waiting at the next gate. */
+const handoff = (f, stage) => pendingOf(f).find((t) => t.kind === 'handoff' && t.from === stage);
+const waitsFor = (f, q) => q.status === 'open' && Boolean(handoff(f, q.stage));
 const guessed = (ba) => ba.requirements.filter((r) => !(r.rules ?? []).some((id) => ba.rules.find((x) => x.id === id)?.quote));
 
 function pageHome(p) {
@@ -143,7 +151,7 @@ function pageHome(p) {
       el('div', { class: 'actions' }, el('a', { class: 'button', href: home(p.repo, 'settings') }, 'Hoàn tất cài đặt'))),
     el('section', { class: 'card' }, el('h2', {}, 'Cần bạn xử lý'), todo.length ? el('ul', { class: 'plain' }, todo.map((f) => el('li', { class: 'row' }, linkTo(p.repo, f), status(f)))) : el('p', { class: 'muted' }, 'Hiện không có gì chờ bạn.')),
     el('div', { class: 'numbers' }, count('Feature', p.features.length, 'delivery', p.repo), count('Đang chạy', p.features.filter((f) => f.run?.active).length, 'delivery', p.repo),
-      count('Chờ duyệt', p.features.filter((f) => f.waiting).length, 'delivery', p.repo), count('PR đã mở', p.features.filter((f) => f.pr).length, 'delivery', p.repo),
+      count('Phiếu chờ duyệt', p.features.flatMap(toDecide).length, 'gates', p.repo), count('PR đã mở', p.features.filter((f) => f.pr).length, 'delivery', p.repo),
       count('Câu hỏi chờ bạn', questions(p).filter((q) => waitsFor(q.feature, q)).length, 'questions', p.repo))];
 }
 
@@ -152,20 +160,21 @@ function pageIdeas(p) {
   const message = alertBox();
   const idea = field('Mô tả ý tưởng', 'idea', { rows: 5, required: true, maxLength: 20000, placeholder: 'Ví dụ: Cho phép quản trị viên xuất báo cáo doanh thu theo tháng ra Excel.' });
   const slug = field('Tên ngắn, dùng cho tên nhánh', 'slug', { required: true, maxLength: 50, pattern: '[a-z0-9][a-z0-9\\-]*' });
-  const pause = el('input', { type: 'checkbox', checked: true });
+  const pause = el('input', { type: 'checkbox', checked: false });
   let typed = false;
   slug.input.addEventListener('input', () => { typed = slug.input.value !== ''; });
   idea.input.addEventListener('input', () => { if (!typed) slug.input.value = slugify(idea.input.value); });
   return [heading('Ý tưởng', 'Mỗi ý tưởng thành một feature, đi từ yêu cầu tới Pull Request.'),
     p.private ? '' : el('p', { class: 'warn' }, 'Repo public: ý tưởng và nhật ký chạy cũng công khai.'),
     el('form', { class: 'card', onsubmit: submitter(message, async () => {
-      await api(`features${at(p.repo)}`, { action: 'new', text: idea.input.value, slug: slug.input.value, pause: pause.checked });
+      await api(`features${at(p.repo)}`, { action: 'new', text: idea.input.value, slug: slug.input.value, pause: !pause.checked });
       location.hash = home(p.repo, `f/${slug.input.value}`);
-    }) }, idea.nodes, slug.nodes, el('label', { class: 'check' }, pause, 'Dừng để tôi duyệt sau BA, SA và khi chia task'), el('div', { class: 'actions' }, el('button', {}, 'Bắt đầu')), message),
+    }) }, idea.nodes, slug.nodes, el('label', { class: 'check' }, pause, 'Tự nhận phiếu bàn giao khi không còn gì chặn. Phiếu trả ngược vẫn chờ tôi duyệt.'), el('div', { class: 'actions' }, el('button', {}, 'Bắt đầu')), message),
     p.features.length ? table('Các ý tưởng đã gửi', ['Ý tưởng', 'Trạng thái'], p.features.map((f) => [[linkTo(p.repo, f), el('div', { class: 'muted clip' }, f.idea ?? '')], status(f)])) : ''];
 }
 
-const approval = (f, step) => (f.waiting === step ? el('span', { class: 'warn' }, 'Chờ bạn duyệt') : f.stage === step ? el('span', { class: 'muted' }, 'Đang viết') : el('span', { class: 'good' }, 'Đã qua bước này'));
+const approval = (f, step) => (handoff(f, step) ? el('span', { class: 'warn' }, `Chờ ở cổng ${step === 'ba' ? 'SA' : 'Delivery'}`)
+  : (f.tickets ?? []).some((t) => t.kind === 'handoff' && t.from === step && ['accepted', 'done'].includes(t.status)) ? el('span', { class: 'good' }, 'Đã qua cổng') : el('span', { class: 'muted' }, 'Đang viết'));
 
 const openPoints = (f, stage) => String((f.audit?.[stage]?.open.length ?? 0) + (f.questions ?? []).filter((q) => q.stage === stage && q.status !== 'answered').length);
 
@@ -187,20 +196,104 @@ function pageSa(p) {
   const rows = p.features.filter((f) => f.sa);
   return [heading('Tài liệu SA', 'Thiết kế của từng feature.'), rows.length ? table('Tài liệu SA', ['Tài liệu', 'Quyết định', 'Thành phần', 'Rủi ro', 'Chưa ai xác nhận', 'Trạng thái'], rows.map((f) => [
     linkTo(p.repo, f), String(f.sa.decisions.length), String(f.sa.components.length), String(f.sa.risks.length), openPoints(f, 'sa'), approval(f, 'sa')]))
-    : empty('Chưa có tài liệu SA', 'SA thiết kế sau khi bạn duyệt phần BA.')];
+    : empty('Chưa có tài liệu SA', 'SA thiết kế sau khi bạn nhận phiếu ở cổng SA.')];
 }
 function pageDelivery(p) {
-  const columns = [['BA', ['ba']], ['SA', ['sa']], ['Chia task', ['plan']], ['Dev', ['dev']], ['Review', ['review', 'pr']], ['Có PR', ['done']]];
-  return [heading('Tiến độ feature', 'Feature đang ở bước nào.'), el('div', { class: 'board' }, columns.map(([label, stages]) => {
-    const cards = p.features.filter((f) => stages.includes(f.stage));
+  const columns = [['Chờ bạn', (f) => toDecide(f).length], ['BA', (f) => f.stage === 'ba'], ['SA', (f) => f.stage === 'sa'], ['Delivery', (f) => ['plan', 'dev', 'review', 'pr'].includes(f.stage)], ['Đang dừng', (f) => f.stage !== 'done'], ['Có PR', () => true]];
+  const place = new Map(p.features.map((f) => [f, columns.findIndex(([, fits]) => fits(f))])); // the first column that fits
+  return [heading('Tiến độ feature', 'Feature đang ở bước nào.'), el('div', { class: 'board' }, columns.map(([label], n) => {
+    const cards = p.features.filter((f) => place.get(f) === n);
     return el('section', {}, el('h2', {}, `${label} `, el('span', { class: 'muted' }, String(cards.length))), cards.map((f) => el('div', { class: 'card' }, linkTo(p.repo, f), el('div', {}, status(f)),
       f.plan ? el('div', { class: 'muted' }, taskCount(f)) : null, f.pr ? link(f.pr.url, `PR #${f.pr.number}`) : null)));
   }))];
 }
 
+// ---------- gates ----------
+
+/** Tasks that cannot go on until this ticket is decided: the ones on it and everything that waits for them. */
+function heldBy(f, t) {
+  if (!f.plan) return [];
+  const done = (id) => f.task_state?.[id]?.status === 'done';
+  if (t.kind === 'handoff') return f.plan.tasks.map((x) => x.id).filter((id) => !done(id));
+  const held = new Set(t.tasks);
+  for (let size = -1; size !== held.size;) {
+    size = held.size;
+    f.plan.tasks.forEach((x) => { if (x.depends_on.some((d) => held.has(d))) held.add(x.id); });
+  }
+  return [...held].filter((id) => !done(id));
+}
+const heldText = (f, t) => { const held = heldBy(f, t); return held.length ? `Đang giữ ${held.length} task: ${held.join(', ')}` : null; };
+const KIND = { idea: 'Ý tưởng', handoff: 'Bàn giao', return: 'Trả ngược', request: 'Yêu cầu của bạn' };
+const route = (t) => `${KIND[t.kind]} từ ${SENDER[t.from]}`;
+
+function pageGates(p) {
+  const all = p.features.flatMap((f) => pendingOf(f).map((t) => ({ f, t, held: heldBy(f, t).length }))).sort((a, b) => b.held - a.held || a.t.at.localeCompare(b.t.at));
+  return [heading('Cổng duyệt', 'Việc chỉ vào BA, SA hoặc Delivery khi bạn nhận phiếu. Phiếu giữ nhiều task nhất nằm trên cùng.'),
+    el('div', { class: 'board three' }, Object.entries(GATE).map(([gate, name]) => {
+      const here = all.filter((x) => x.t.gate === gate);
+      return el('section', { class: 'lane' }, el('h2', {}, `Cổng ${name} `, el('span', { class: 'muted' }, String(here.length))),
+        here.length ? here.map(({ f, t }) => el('a', { class: `ticket ${t.kind === 'return' ? 'failed' : ''}`, href: home(p.repo, `f/${f.slug}`) }, el('span', { class: 'muted' }, `${t.id} · ${route(t)}`), el('strong', {}, t.title),
+          el('span', { class: 'muted' }, titleOf(f)), decidedOf(f, t) ? el('span', { class: 'good' }, 'Đã quyết định, chờ áp dụng') : heldBy(f, t).length ? el('span', { class: 'warn' }, heldText(f, t)) : null))
+          : el('p', { class: 'muted' }, 'Không có phiếu nào.'));
+    }))];
+}
+
+const ACTION = { accept: 'Nhận', forward: 'Chuyển tiếp', back: 'Trả lại nơi gửi', reject: 'Bác' };
+const pre = (text) => el('p', { class: 'pre' }, text);
+
+/** One pending ticket with everything needed to decide on it. */
+function ticketCard(repo, f, t, reload) {
+  const message = alertBox();
+  const row = (name, value) => (value ? [el('dt', {}, name), el('dd', {}, value)] : null);
+  const from = t.kind === 'handoff' ? t.from : '';
+  const asks = from ? (f.questions ?? []).filter((q) => q.stage === from && q.status === 'open').sort((a, b) => b.blocking - a.blocking) : [];
+  const stuck = from ? (f.audit?.[from]?.open ?? []).filter((x) => x.blocking) : [];
+  const card = (...parts) => el('section', { class: 'card gate' }, el('p', { class: 'muted' }, `${t.id} · Cổng ${GATE[t.gate]} · ${route(t)}`), el('h3', {}, t.title), pre(t.reason),
+    el('dl', {}, row('Bằng chứng', t.evidence ? pre(t.evidence) : null), row('Nơi gửi nghi gốc lỗi ở', t.suspect ? el('strong', {}, GATE[t.suspect]) : null), row('Yêu cầu liên quan', t.refs.join(', ')), row('Ảnh hưởng', heldText(f, t)),
+      row('Đã qua', t.history.length ? list(t.history.map((h) => `${ACTION[h.action]}${h.to ? ` sang ${GATE[h.to]}` : ''}${h.note ? `: ${h.note}` : ''}`)) : null)), parts);
+  if (decidedOf(f, t)) return card(el('p', { class: 'good' }, `Bạn đã chọn: ${ACTION[decidedOf(f, t).decision]}. ${f.run?.active ? 'Sẽ áp dụng khi task đang chạy xong.' : 'Chưa áp dụng, hãy bấm Chạy tiếp.'}`));
+
+  const forms = asks.map((q) => {
+    const other = el('input', { type: 'text', maxLength: 1000, 'aria-label': `Câu trả lời khác cho ${q.id}`, placeholder: 'Câu trả lời khác' });
+    const pick = q.options.map((o) => el('label', { class: 'check' }, el('input', { type: 'radio', name: q.id, value: o }), el('span', {}, o, o === q.recommended ? el('span', { class: 'muted' }, ' (đề xuất)') : null)));
+    const box = el('fieldset', {}, el('legend', {}, q.question, q.blocking ? el('span', { class: 'warn' }, ' (câu chặn)') : null), q.why ? el('p', { class: 'muted' }, q.why) : null, pick, other);
+    other.addEventListener('input', () => { if (other.value.trim()) box.querySelectorAll('input[type=radio]').forEach((x) => { x.checked = false; }); });
+    box.addEventListener('change', (event) => { if (event.target.type === 'radio') other.value = ''; });
+    return { box, value: () => { const v = other.value.trim() || box.querySelector('input:checked')?.value; return v ? `${q.id}: ${v}` : ''; } };
+  });
+  const note = el('textarea', { id: `note-${t.id}`, rows: 3, maxLength: 14000 });
+  const answers = () => forms.map((x) => x.value()).filter(Boolean);
+  const act = (decision, label, to = '', quiet = true) => el('button', { type: 'button', class: quiet ? 'quiet' : '', onclick: (event) => {
+    const text = [...answers(), note.value.trim()].filter(Boolean).join('\n');
+    if (decision !== 'back' && answers().length) { message.textContent = `Câu trả lời cần được ${SENDER[from]} đưa vào tài liệu trước. Hãy bấm "Trả lại ${SENDER[t.from]}", hoặc bỏ chọn rồi nhận.`; return; }
+    if (['back', 'reject'].includes(decision) && !text) { message.textContent = 'Hãy ghi lý do hoặc trả lời một câu hỏi, để nơi gửi biết phải làm gì.'; note.focus(); return; }
+    submitter(message, async () => { await api(`features${at(repo)}`, { action: 'decide', slug: f.slug, ticket: t.id, decision, to, note: text }); await reload(true); })(event);
+  } }, label);
+  const onward = ['ba', 'sa'].filter((g) => g !== t.gate && g !== HOME[t.from]);
+  return card(stuck.length ? [el('p', { class: 'warn' }, 'Người soát thấy vấn đề mà AI chưa tự sửa được:'), list(stuck.map((x) => [el('strong', {}, x.title), el('div', {}, x.detail)]))] : null,
+    asks.length ? [el('p', {}, `Trả lời những câu bạn chắc rồi trả lại ${SENDER[from]}. Nhận phiếu mà bỏ trống thì dùng đề xuất và ghi là chưa ai xác nhận.`), forms.map((x) => x.box)] : null,
+    el('label', { htmlFor: note.id }, 'Ghi chú cho nơi nhận'), note,
+    el('div', { class: 'actions' }, act('accept', `Nhận vào ${GATE[t.gate]}`, '', false), onward.map((g) => act('forward', `Chuyển sang cổng ${GATE[g]}`, g)),
+      act('back', `Trả lại ${SENDER[t.from]}`), t.kind === 'return' ? act('reject', 'Bác, giữ nguyên') : null), message);
+}
+
+function requestForm(repo, f, reload) {
+  const message = alertBox();
+  const to = el('select', { id: 'to' }, [f.ba && ['ba', 'BA: đổi hoặc thêm yêu cầu'], f.ba && ['sa', 'SA: đổi thiết kế'], f.plan && ['delivery', 'Delivery: sửa code, thêm task']].filter(Boolean).reverse().map(([v, label]) => el('option', { value: v }, label)));
+  const note = el('textarea', { id: 'request', rows: 3, maxLength: 14000 });
+  return section('Gửi yêu cầu mới', false, el('p', { class: 'muted' }, 'Yêu cầu do bạn viết được nhận ngay. Kết quả vẫn phải qua cổng của bước sau.'), el('label', { htmlFor: 'to' }, 'Gửi tới'), to, el('label', { htmlFor: 'request' }, 'Nội dung'), note,
+    el('div', { class: 'actions' }, el('button', { onclick: submitter(message, async () => { await api(`features${at(repo)}`, { action: 'decide', slug: f.slug, decision: 'request', to: to.value, note: note.value }); await reload(true); }) }, 'Gửi')), message);
+}
+
+const RESULT = { accepted: 'Đã nhận, đang làm', done: 'Xong', back: 'Đã trả lại', rejected: 'Đã bác', replaced: 'Thay bằng bản mới hơn' };
+function ticketLog(f) {
+  const old = (f.tickets ?? []).filter((t) => t.status !== 'pending').reverse();
+  return old.length ? section(`Lịch sử phiếu (${old.length})`, false, list(old.map((t) => [el('strong', {}, `${t.id} ${t.title}`), el('div', { class: 'muted' }, `${route(t)} tới ${GATE[t.gate]}. ${RESULT[t.status]}.`), t.note ? el('div', {}, `Bạn: ${t.note}`) : null, t.answer ? el('div', {}, t.answer) : null]))) : '';
+}
+
 // ---------- tasks: board and flow ----------
 
-const COLUMNS = [['waiting', 'Đang đợi'], ['ready', 'Sẵn sàng'], ['running', 'Đang chạy'], ['failed', 'Cần xem'], ['done', 'Xong']];
+const COLUMNS = [['waiting', 'Đang đợi'], ['ready', 'Sẵn sàng'], ['running', 'Đang chạy'], ['failed', 'Đang vướng'], ['done', 'Xong']];
 const LABEL = Object.fromEntries(COLUMNS);
 const taskCount = (f) => `${Object.values(f.task_state ?? {}).filter((t) => t.status === 'done').length}/${f.plan.tasks.length} task xong`;
 let taskView = 'board';
@@ -213,7 +306,7 @@ function taskInfo(f) {
   return new Map(f.plan.tasks.map((t) => {
     const waits = t.depends_on.filter((d) => !isDone(d));
     const now = saved[t.id]?.status;
-    const state = now === 'running' && !f.run?.active ? 'failed' : now ?? (waits.length ? 'waiting' : 'ready');
+    const state = now === 'blocked' || (now === 'running' && !f.run?.active) ? 'failed' : now ?? (waits.length ? 'waiting' : 'ready');
     return [t.id, { state, waits, opens: f.plan.tasks.filter((x) => x.depends_on.includes(t.id)).map((x) => x.id), ...saved[t.id] }];
   }));
 }
@@ -222,7 +315,7 @@ function openTask(repo, f, t, info) {
   const i = info.get(t.id);
   const row = (name, value) => (value ? [el('dt', {}, name), el('dd', {}, value)] : null);
   const dialog = el('dialog', { 'aria-labelledby': 'task-title', onclose: () => dialog.remove() }, el('h2', { id: 'task-title' }, `${t.id} ${t.title}`),
-    el('p', { class: `state ${i.state}` }, LABEL[i.state]), i.state === 'failed' ? el('p', { class: 'bad' }, i.error || 'Lần chạy dừng giữa chừng. Bấm Chạy tiếp ở trang feature để làm lại task này.') : null,
+    el('p', { class: `state ${i.state}` }, LABEL[i.state]), i.ticket ? el('p', { class: 'warn' }, `Dev không làm được task này. Đang chờ bạn quyết định phiếu ${i.ticket}.`) : i.state === 'failed' ? el('p', { class: 'bad' }, i.error || 'Lần chạy dừng giữa chừng. Bấm Chạy tiếp ở trang feature để làm lại task này.') : null,
     i.passed === false ? el('p', { class: 'warn' }, 'Xong nhưng lệnh kiểm tra còn lỗi. Reviewer sẽ yêu cầu sửa.') : null,
     el('p', {}, t.description), el('h3', {}, 'Xong khi'), list(t.done_when),
     el('dl', {}, row('Đang đợi', i.waits.join(', ')), row('Phụ thuộc', t.depends_on.join(', ') || 'Không'), row('Mở khóa cho', i.opens.join(', ')), row('Phủ yêu cầu', t.covers.join(', ')),
@@ -238,6 +331,7 @@ function boardView(repo, f, info) {
     return el('section', { class: 'lane' }, el('h2', {}, `${label} `, el('span', { class: 'muted' }, String(cards.length))), cards.map((t) => el('button', { class: `ticket ${state}`, onclick: () => openTask(repo, f, t, info) },
       el('span', { class: 'muted' }, t.id), el('strong', {}, t.title),
       state === 'waiting' ? el('span', { class: 'muted' }, `Đợi ${info.get(t.id).waits.join(', ')}`) : null,
+      info.get(t.id).ticket ? el('span', { class: 'warn' }, `Chờ phiếu ${info.get(t.id).ticket}`) : null,
       info.get(t.id).passed === false ? el('span', { class: 'warn' }, 'Kiểm tra còn lỗi') : null)));
   }));
 }
@@ -334,7 +428,7 @@ function taskPanel(repo, f) {
 
 function pageTasks(p, reload) {
   const rows = p.features.filter((f) => f.plan);
-  if (!rows.length) return [heading('Bảng task'), empty('Chưa có task nào', 'PM chia task sau khi bạn duyệt thiết kế của SA.')];
+  if (!rows.length) return [heading('Bảng task'), empty('Chưa có task nào', 'PM chia task sau khi bạn nhận phiếu ở cổng Delivery.')];
   const f = rows.find((x) => x.slug === taskFeature) ?? rows.find((x) => x.run?.active) ?? rows[0];
   const choose = el('select', { id: 'feature', onchange: () => { taskFeature = choose.value; reload(); } }, rows.map((x) => el('option', { value: x.slug, selected: x === f }, titleOf(x))));
   return [heading('Bảng task', 'Task nào đang chạy, task nào đợi task nào.'), el('div', { class: 'pick' }, el('label', { htmlFor: 'feature' }, 'Feature'), choose, linkTo(p.repo, f), status(f)), taskPanel(p.repo, f)];
@@ -404,7 +498,7 @@ function pageSettings(p, reload) {
       }) }, 'Gỡ project')), removed)];
 }
 
-const PAGES = { '': pageHome, ideas: pageIdeas, ba: pageBa, questions: pageQuestions, sa: pageSa, tasks: pageTasks, delivery: pageDelivery, agents: pageAgents, settings: pageSettings };
+const PAGES = { '': pageHome, gates: pageGates, ideas: pageIdeas, ba: pageBa, questions: pageQuestions, sa: pageSa, tasks: pageTasks, delivery: pageDelivery, agents: pageAgents, settings: pageSettings };
 
 async function showPage(repo, page) {
   const here = location.hash;
@@ -418,10 +512,11 @@ async function showPage(repo, page) {
 // ---------- one feature ----------
 
 function status(f) {
-  if (f.run?.active) return el('span', {}, `Đang chạy: ${STAGES[f.stage] ?? 'hoàn tất'}`);
+  const mine = toDecide(f).length;
+  if (mine) return el('span', { class: 'warn' }, `${mine} phiếu chờ bạn${f.run?.active ? ', phần còn lại đang chạy' : ''}`);
+  if (f.run?.active) return el('span', {}, `Đang chạy: ${STAGES[f.stage] ?? 'đang áp dụng quyết định'}`);
   if (f.stage === 'done') return el('span', { class: f.ready ? 'good' : 'warn' }, f.ready ? 'PR chờ bạn review' : 'PR nháp, còn vấn đề');
   if (f.error || f.run?.failed) return el('span', { class: 'bad' }, 'Đã dừng vì lỗi');
-  if (f.waiting) return el('span', { class: 'warn' }, 'Đang chờ bạn');
   return el('span', { class: 'muted' }, 'Đã dừng');
 }
 
@@ -429,32 +524,26 @@ const slugify = (text) => text.replace(/đ/gi, 'd').normalize('NFKD').replace(/[
   .split(/[^a-z0-9]+/).filter(Boolean).slice(0, 6).join('-').slice(0, 50).replace(/-+$/, '');
 
 function decision(repo, f, reload) {
-  const message = el('p', { class: 'bad', role: 'alert' });
-  const send = (text) => submitter(message, async () => { await api(`features${at(repo)}`, { action: 'continue', slug: f.slug, text }); await reload(true); });
-  if (f.run?.active || f.stage === 'done') return null;
-  if (!f.waiting || f.error) {
-    return el('section', { class: 'card' }, el('h3', { class: 'bad' }, 'Flow đã dừng'), el('p', {}, f.error || 'Lần chạy cuối không hoàn tất. Mở nhật ký để xem nguyên nhân.'),
-      f.idea ? el('div', { class: 'actions' }, el('button', { onclick: send('') }, 'Chạy tiếp')) : null, message);
-  }
-  const asks = (f.questions ?? []).filter((q) => waitsFor(f, q)).sort((a, b) => b.blocking - a.blocking);
-  const stuck = (f.audit?.[f.waiting]?.open ?? []).filter((x) => x.blocking);
-  const forms = asks.map((q) => {
-    const other = el('input', { type: 'text', maxLength: 1000, 'aria-label': `Câu trả lời khác cho ${q.id}`, placeholder: 'Câu trả lời khác' });
-    const pick = q.options.map((o) => el('label', { class: 'check' }, el('input', { type: 'radio', name: q.id, value: o }), el('span', {}, o, o === q.recommended ? el('span', { class: 'muted' }, ' (đề xuất)') : null)));
-    const box = el('fieldset', {}, el('legend', {}, q.question, q.blocking ? el('span', { class: 'warn' }, ' (câu chặn)') : null), q.why ? el('p', { class: 'muted' }, q.why) : null, pick, other);
-    other.addEventListener('input', () => { if (other.value.trim()) box.querySelectorAll('input[type=radio]').forEach((r) => { r.checked = false; }); });
-    box.addEventListener('change', (event) => { if (event.target.type === 'radio') other.value = ''; });
-    return { q, box, value: () => other.value.trim() || box.querySelector('input:checked')?.value || '' };
-  });
-  const note = el('textarea', { id: 'note', maxLength: 15000 });
-  const written = () => [...forms.filter((x) => x.value()).map((x) => `${x.q.id}: ${x.value()}`), note.value.trim()].filter(Boolean).join('\n');
-  const titles = { ba: 'Duyệt phần phân tích của BA', sa: 'Duyệt thiết kế của SA', plan: 'Duyệt cách chia task' };
-  return el('section', { class: 'card', id: 'decide' }, el('h3', {}, titles[f.waiting]),
-    stuck.length ? [el('p', { class: 'warn' }, 'Người soát thấy vấn đề mà AI chưa tự sửa được. Hãy ghi cách xử lý ở phần góp ý.'), list(stuck.map((x) => [el('strong', {}, x.title), el('div', {}, x.detail)]))] : null,
-    asks.length ? [el('p', {}, 'Trả lời những câu bạn chắc. Câu bỏ trống sẽ dùng đề xuất và được ghi là chưa ai xác nhận.'), forms.map((x) => x.box)] : null,
-    el('label', { htmlFor: 'note' }, 'Góp ý, yêu cầu sửa'), note,
-    el('div', { class: 'actions' }, el('button', { onclick: (event) => { if (written()) { message.textContent = 'Bạn đã nhập nội dung. Bấm "Gửi và làm lại bước này" để AI cập nhật tài liệu, hoặc xóa đi rồi duyệt.'; return; } send('')(event); } }, 'Đồng ý, chạy tiếp'),
-      el('button', { class: 'quiet', onclick: (event) => { const text = written(); if (text) send(text)(event); else message.textContent = 'Hãy trả lời ít nhất một câu hoặc ghi góp ý.'; } }, 'Gửi và làm lại bước này')), message);
+  const message = alertBox();
+  const open = pendingOf(f).sort((a, b) => heldBy(f, b).length - heldBy(f, a).length);
+  const stopped = !f.run?.active && (f.error || f.run?.failed || f.inbox?.length);
+  return el('div', { id: 'decide' },
+    (f.notices ?? []).length && open.length ? el('p', { class: 'warn' }, `Lần trước có quyết định không áp dụng được: ${f.notices.at(-1)}`) : null,
+    stopped ? el('section', { class: 'card' }, el('h3', { class: f.error || f.run?.failed ? 'bad' : '' }, f.error || f.run?.failed ? 'Flow đã dừng' : 'Có quyết định chưa áp dụng'),
+      el('p', {}, f.error || (f.run?.failed ? 'Lần chạy cuối không hoàn tất. Mở nhật ký để xem nguyên nhân.' : 'Quyết định tới sau khi lượt chạy vừa kết thúc.')),
+      f.idea ? el('div', { class: 'actions' }, el('button', { onclick: submitter(message, async () => { await api(`features${at(repo)}`, { action: 'continue', slug: f.slug }); await reload(true); }) }, 'Chạy tiếp')) : null, message) : null,
+    open.map((t) => ticketCard(repo, f, t, reload)));
+}
+
+/** BA, SA and Delivery, each with its gate. */
+function progress(f) {
+  const busy = { ba: 'ba', sa: 'sa', plan: 'delivery', dev: 'delivery', review: 'delivery', pr: 'delivery' }[f.stage];
+  const passed = { ba: f.ba, sa: f.sa, delivery: f.delivered };
+  return el('ol', { class: 'steps' }, Object.entries(GATE).map(([g, name]) => {
+    const n = pendingOf(f).filter((t) => t.gate === g).length;
+    const working = f.run?.active && busy === g;
+    return el('li', { class: n ? 'warn' : working ? 'now' : passed[g] ? 'done' : '' }, `${name}: ${[working ? STAGES[f.stage] : null, n ? `${n} phiếu ở cổng` : null].filter(Boolean).join(', ') || (passed[g] ? 'xong' : 'chưa tới')}`);
+  }));
 }
 
 const section = (title, open, ...children) => el('details', { open }, el('summary', {}, title), el('div', {}, children));
@@ -463,7 +552,7 @@ const KINDS = { blind_spot: 'Điểm mù', conflict: 'Mâu thuẫn', unclear: 'C
 function audit(f, stage) {
   const a = f.audit?.[stage];
   if (!a) return '';
-  return section(`Soát điểm mù ${stage === 'ba' ? 'của BA' : 'của SA'} (${a.fixed.length} đã sửa, ${a.open.length} còn mở)`, f.waiting === stage, el('p', {}, a.summary),
+  return section(`Soát điểm mù ${stage === 'ba' ? 'của BA' : 'của SA'} (${a.fixed.length} đã sửa, ${a.open.length} còn mở)`, Boolean(handoff(f, stage)), el('p', {}, a.summary),
     a.open.length ? [el('h3', {}, 'Còn mở'), list(a.open.map((x) => [el('strong', {}, `${KINDS[x.kind]}: ${x.title}`), el('div', {}, x.detail)]))] : null,
     a.fixed.length ? [el('h3', {}, 'AI đã tự sửa'), list(a.fixed)] : null,
     el('h3', {}, 'Đã soát'), list(a.checked.map((c) => [el('strong', {}, `${c.area}: `), c.note])));
@@ -480,7 +569,7 @@ function documents(repo, f) {
   }
   if (f.plan) out.push(section(`Task (${taskCount(f)})`, ['plan', 'dev'].includes(f.stage), el('p', {}, f.plan.summary), taskPanel(repo, f)));
   if (f.sa) {
-    out.push(audit(f, 'sa'), section('Thiết kế', f.waiting === 'sa', el('p', {}, f.sa.overview),
+    out.push(audit(f, 'sa'), section('Thiết kế', Boolean(handoff(f, 'sa')), el('p', {}, f.sa.overview),
       list(f.sa.decisions.map((d) => [el('strong', {}, d.title), el('div', {}, d.reason)])),
       list(f.sa.components.map((c) => [el('strong', {}, c.name), el('div', {}, c.change), el('div', { class: 'muted' }, `Phủ ${(c.covers ?? []).join(', ')}`)])),
       f.sa.api.length ? [el('h3', {}, 'API'), list(f.sa.api.map((a) => [el('code', {}, a.operation), el('div', {}, a.response), el('div', { class: 'muted' }, `Lỗi: ${a.errors}`)]))] : null,
@@ -488,9 +577,9 @@ function documents(repo, f) {
   }
   if (f.ba?.rules) {
     const weak = new Set(guessed(f.ba).map((r) => r.id));
-    out.push(audit(f, 'ba'), section(`Rules (${f.ba.rules.length})`, f.waiting === 'ba', el('p', {}, f.ba.summary),
+    out.push(audit(f, 'ba'), section(`Rules (${f.ba.rules.length})`, Boolean(handoff(f, 'ba')), el('p', {}, f.ba.summary),
       list(f.ba.rules.map((r) => [el('strong', {}, `${r.id} `), r.text, r.quote ? el('div', { class: 'muted' }, `“${r.quote}”`) : el('span', { class: 'warn' }, ' (AI giả định)')]))));
-    out.push(section(`Yêu cầu (${f.ba.requirements.length})`, f.waiting === 'ba',
+    out.push(section(`Yêu cầu (${f.ba.requirements.length})`, Boolean(handoff(f, 'ba')),
       list(f.ba.requirements.map((r) => [el('strong', {}, `${r.id} `), r.text, el('span', { class: weak.has(r.id) ? 'warn' : 'muted' }, ` (${r.rules.join(', ')}${weak.has(r.id) ? ', AI giả định' : ''})`)])),
       f.ba.out_of_scope.length ? [el('h3', {}, 'Không làm'), list(f.ba.out_of_scope)] : null));
     out.push(section(`User stories (${f.ba.stories.length})`, false,
@@ -509,17 +598,16 @@ async function showFeature(repo, slug, force = false) {
   timer = setTimeout(() => showFeature(repo, slug).catch(() => {}), f.run?.active || force ? 10000 : 60000);
   const key = JSON.stringify(f);
   if (key === shown && !force) return; // nothing new: keep what the person is typing or has opened
-  if (!force && [...document.querySelectorAll('#decide input, #decide textarea')].some((x) => (x.type === 'radio' ? x.checked : x.value.trim()))) return;
+  if (!force && [...document.querySelectorAll('#decide input, #decide textarea, #request')].some((x) => (x.type === 'radio' ? x.checked : x.value.trim()))) return;
   shown = key;
   drawMenu(repo, 'delivery');
-  const order = Object.keys(STAGES);
-  const now = f.stage === 'done' ? order.length : order.indexOf(f.stage);
   app.replaceChildren(el('p', {}, el('a', { href: home(repo, 'delivery') }, '← Tiến độ feature')),
     el('h1', {}, titleOf(f)), el('p', {}, status(f)),
-    el('ol', { class: 'steps' }, order.map((s, i) => el('li', { class: i < now ? 'done' : i === now ? 'now' : '' }, `${i < now ? '✓ ' : ''}${STAGES[s]}`))),
-    force ? el('p', { role: 'status' }, 'Đã gửi. GitHub cần vài giây để bắt đầu chạy.') : '',
+    progress(f),
+    force ? el('p', { role: 'status' }, f.run?.active ? 'Đã ghi quyết định. Baton áp dụng khi task đang chạy xong.' : 'Đã gửi. GitHub cần vài giây để bắt đầu chạy.') : '',
     f.pr ? el('p', {}, link(f.pr.url, `Mở Pull Request #${f.pr.number} để review và merge`)) : '',
-    force ? '' : decision(repo, f, (sent) => showFeature(repo, slug, sent)) ?? '',
+    decision(repo, f, (sent) => showFeature(repo, slug, sent)),
+    f.ba ? requestForm(repo, f, (sent) => showFeature(repo, slug, sent)) : '', ticketLog(f),
     ...documents(repo, f),
     el('p', { class: 'muted' }, link(f.run?.url, 'Nhật ký chạy'), f.tokens ? ` · ${f.tokens.toLocaleString('vi-VN')} token` : ''));
 }

@@ -18,9 +18,9 @@ def run():
         runs.mkdir(parents=True, exist_ok=True)
         (runs / "idea.md").write_text(text, encoding="utf-8")
         args = ["new", "--idea-file", str(runs / "idea.md"), "--repo", str(repo), "--slug", slug]
-        args += ["--pause"] if os.environ.get("BATON_PAUSE") == "true" else []
+        args += ["--auto"] if os.environ.get("BATON_PAUSE") == "false" else []
     else:
-        args = ["continue", slug, "--repo", str(repo)] + ([f"--note={text}"] if text.strip() else [])
+        args = ["continue", slug, "--repo", str(repo)]
     return main(base + args)
 
 

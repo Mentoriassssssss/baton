@@ -4,7 +4,8 @@ import re
 import shutil
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
-from .core import FlowError
+from .core import Blocked, FlowError
+from .gates import (STATUS, add_questions, answer_errors, close, decisions, flat, hand_over, incoming, open_ticket, tickets, update, user_texts)
 from .repo import Toolbox, commit, diff_lines, failures, git, run_checks, run_command, sh
 
 BA_CONTRACT = """{"title": "...", "summary": "...",
@@ -13,15 +14,21 @@ BA_CONTRACT = """{"title": "...", "summary": "...",
  "requirements": [{"id": "FR-01", "kind": "functional | nonfunctional", "text": "một điều kiểm chứng được", "rules": ["R-01"]}],
  "stories": [{"id": "US-01", "as_a": "...", "i_want": "...", "so_that": "...",
    "acceptance": ["Given ... When ... Then ..."], "covers": ["FR-01"]}],
- "questions": [{"question": "...", "why": "chọn sai thì hỏng gì", "options": ["...", "..."], "recommended": "một trong các options", "blocking": false}]}
-ID yêu cầu là FR-nn (chức năng) hoặc NFR-nn (phi chức năng)."""
+ "questions": [{"question": "...", "why": "chọn sai thì hỏng gì", "options": ["...", "..."], "recommended": "một trong các options", "blocking": false}],
+ "responses": [{"ticket": "P-03", "result": "fixed | declined", "note": "đã đổi gì, hoặc vì sao không"}]}
+ID yêu cầu là FR-nn (chức năng) hoặc NFR-nn (phi chức năng). Yêu cầu không đổi thì giữ nguyên id.
+responses có một dòng cho mỗi phiếu cần xử lý; không có phiếu thì để rỗng."""
 
 SA_CONTRACT = """{"overview": "...", "decisions": [{"title": "...", "reason": "...", "alternatives": "..."}],
  "components": [{"name": "...", "change": "...", "covers": ["FR-01"]}], "data_changes": ["..."],
  "api": [{"operation": "...", "request": "...", "response": "...", "errors": "..."}],
  "flow": "các bước xử lý chính", "risks": ["..."],
- "questions": [{"question": "...", "why": "...", "options": ["...", "..."], "recommended": "một trong các options", "blocking": false}]}
-Chưa chia task ở bước này. questions để rỗng khi không có gì cần người quyết định."""
+ "questions": [{"question": "...", "why": "...", "options": ["...", "..."], "recommended": "một trong các options", "blocking": false}],
+ "responses": [{"ticket": "P-03", "result": "fixed | declined | returned", "note": "đã đổi gì, hoặc vì sao không"}],
+ "returns": [{"title": "...", "reason": "yêu cầu nào sai hoặc thiếu, vì sao không thiết kế được", "evidence": "trích tài liệu, file hoặc tình huống cụ thể", "refs": ["FR-01"]}]}
+Chưa chia task ở bước này. questions để rỗng khi không có gì cần người quyết định.
+responses có một dòng cho mỗi phiếu cần xử lý; không có phiếu thì để rỗng.
+returns chỉ dùng khi gốc vấn đề nằm ở yêu cầu và không tự xử lý được: phiếu sẽ quay về BA, các phần thiết kế còn lại khi đó để rỗng."""
 
 AUDIT_CONTRACT = """{"summary": "...",
  "checked": [{"area": "tên mục cần soát, chép đúng", "note": "đã xem gì, kết luận gì"}],
@@ -33,14 +40,16 @@ question, options, recommended chỉ cần khi owner = user. Mỗi mục cần s
 
 PLAN_CONTRACT = """{"summary": "...",
  "tasks": [{"id": "T-01", "title": "...", "description": "đủ để dev làm mà không phải đoán",
-   "files": ["đường/dẫn sẽ tạo hoặc sửa, gồm cả test"], "covers": ["FR-01"], "depends_on": ["T-00"], "done_when": ["điều kiện kiểm chứng được"]}]}
-Mỗi task là một commit chạy được và gồm cả test của nó. depends_on chỉ ghi task thật sự phải xong trước."""
+   "files": ["đường/dẫn sẽ tạo hoặc sửa, gồm cả test"], "covers": ["FR-01"], "depends_on": ["T-00"], "done_when": ["điều kiện kiểm chứng được"]}],
+ "redo": ["id task đã xong nhưng phải làm lại vì thay đổi mới"]}
+Mỗi task là một commit chạy được và gồm cả test của nó. depends_on chỉ ghi task thật sự phải xong trước.
+Khi đã có kế hoạch trước: chép nguyên văn mọi task không bị ảnh hưởng, không bỏ task đã xong, task mới dùng id mới."""
 
 REVIEW_CONTRACT = """{"summary": "...",
  "coverage": [{"id": "FR-01", "status": "met | partial | missing", "evidence": "file và test chứng minh"}],
  "findings": [{"severity": "blocking | important | nit", "file": "đường/dẫn", "line": 12,
-   "title": "...", "detail": "tình huống cụ thể gây lỗi", "suggestion": "..."}]}
-line là số dòng trong bản MỚI của file."""
+   "origin": "code | design | requirement", "title": "...", "detail": "tình huống cụ thể gây lỗi", "suggestion": "..."}]}
+line là số dòng trong bản MỚI của file. origin là nơi gây ra lỗi: code khi dev sửa được theo đúng thiết kế, design khi thiết kế sai, requirement khi yêu cầu sai."""
 
 AREAS = {
     "ba": ["Mục tiêu và phạm vi", "Người dùng, luồng và trạng thái", "Dữ liệu và quy tắc nghiệp vụ", "Ngoại lệ và sự cố",
@@ -53,10 +62,6 @@ KINDS = {"blind_spot": "Điểm mù", "conflict": "Mâu thuẫn", "unclear": "Ch
 
 def as_json(value):
     return json.dumps(value, ensure_ascii=False, indent=1)
-
-
-def flat(text):
-    return " ".join(str(text).split()).lower()
 
 
 def unique(items, label):
@@ -74,11 +79,6 @@ def req_ids(run):
     return {r["id"] for r in run["ba"]["requirements"]}
 
 
-# ---------- questions: one list for the whole feature, so an answer is never lost between drafts ----------
-
-STATUS = {"open": "chờ bạn trả lời", "answered": "bạn đã quyết định", "assumed": "chưa ai xác nhận, đang dùng đề xuất"}
-
-
 def question_errors(items, limit):
     errors = [f"Tối đa {limit} câu hỏi; giữ câu quan trọng nhất, còn lại chọn mặc định hợp lý"] if len(items) > limit else []
     for q in items:
@@ -88,53 +88,6 @@ def question_errors(items, limit):
     return errors
 
 
-def add_questions(run, stage, items):
-    known = list(run.get("questions", []))
-    for q in items:
-        if flat(q["question"]) not in {flat(k["question"]) for k in known}:
-            known.append({"id": f"Q-{len(known) + 1:02}", "stage": stage, "question": q["question"], "why": q.get("why") or q.get("detail", ""),
-                          "options": q["options"], "recommended": q["recommended"], "blocking": bool(q["blocking"]), "status": "open", "answer": ""})
-    run.save(questions=known)
-
-
-def take_answers(run, stage, text):
-    """Lines like "Q-01: ..." answer a question; everything else is a note for the author."""
-    questions, rest = [dict(q) for q in run.get("questions", [])], []
-    by_id = {q["id"]: q for q in questions}
-    for line in text.splitlines():
-        m = re.match(r"\s*(Q-\d+)\s*[:：]\s*(\S.*)", line)
-        if m and m[1] in by_id:
-            by_id[m[1]].update(status="answered", answer=m[2].strip())
-        else:
-            rest.append(line)
-    note = "\n".join(rest).strip()
-    run.save(questions=questions, **({f"notes_{stage}": run.get(f"notes_{stage}", []) + [note]} if note else {}))
-
-
-def approve(run, stage):
-    """The person, or an unattended run, goes on. What nobody answered stays marked as unconfirmed."""
-    run.save(questions=[{**q, "status": "assumed"} if q["status"] == "open" else q for q in run.get("questions", [])])
-    if stage in WRITERS:
-        WRITERS[stage](run)
-
-
-def decisions(run):
-    lines = [f"- {q['id']} {q['question']} → {q['answer'] or q['recommended']} ({STATUS[q['status']]})" for q in run.get("questions", [])]
-    return "\n\n# CÂU HỎI ĐÃ CÓ (đừng hỏi lại; câu người dùng đã quyết định thì ưu tiên hơn mọi nguồn khác)\n" + "\n".join(lines) if lines else ""
-
-
-def notes(run, stage):
-    found = run.get(f"notes_{stage}", [])
-    return "\n\n# GÓP Ý CỦA NGƯỜI DÙNG (ưu tiên hơn ý tưởng ban đầu)\n- " + "\n- ".join(found) if found else ""
-
-
-def needs_decision(run, stage):
-    """What must not be passed without a person."""
-    return ([f"{q['id']}: {q['question']}\n      đề xuất: {q['recommended']}" for q in run.get("questions", [])
-             if q["stage"] == stage and q["status"] == "open" and q["blocking"]]
-            + [f"{f['title']}: {f['detail']}" for f in run.get("audit", {}).get(stage, {}).get("open", []) if f["blocking"]])
-
-
 # ---------- independent audit: looks for what the author did not see ----------
 
 def audited(cfg, gw, run, stage, draft, source):
@@ -142,6 +95,8 @@ def audited(cfg, gw, run, stage, draft, source):
     limit, fixed, open_ = cfg["limits"]["audit_rounds"], [], []
     for n in range(limit + 1):
         doc = draft(open_)
+        if doc.get("returns"):
+            return doc, doc["responses"]  # nothing to audit: the work goes back to BA
         report = audit(cfg, gw, run, stage, doc, source)
         fixed += [f["title"] for f in open_]
         open_ = [f for f in report["findings"] if f["owner"] == "author"]
@@ -150,12 +105,15 @@ def audited(cfg, gw, run, stage, draft, source):
     left = {f["title"] for f in open_}
     add_questions(run, stage, doc.get("questions", []) + [f for f in report["findings"] if f["owner"] == "user"])
     result = {"summary": report["summary"], "checked": report["checked"], "open": open_, "fixed": [t for t in fixed if t not in left]}
-    run.save(**{stage: doc, "audit": {**run.get("audit", {}), stage: result}})
-    return doc
+    answers = doc.pop("responses")
+    doc.pop("returns", None)
+    rev = run.get("rev", {})
+    run.save(**{stage: doc, "audit": {**run.get("audit", {}), stage: result}, "rev": {**rev, stage: rev.get(stage, 0) + 1}})
+    return doc, answers
 
 
 def audit(cfg, gw, run, stage, doc, source):
-    ids = set(re.findall(r"\b(?:R|FR|NFR|US|Q)-\d+", as_json(doc) + source + decisions(run)))
+    ids = set(re.findall(r"\b(?:R|FR|NFR|US|Q|T|P)-\d+", as_json(doc) + source + decisions(run)))
 
     def check(v):
         areas = [c["area"] for c in v["checked"] if str(c["note"]).strip()]
@@ -197,9 +155,23 @@ def questions_md(run, stage):
 
 # ---------- BA ----------
 
+def difference(old, new, key, name):
+    """What a person has to look at again, compared with the version they saw before."""
+    if not old:
+        return f"Bản đầu tiên: {len(new[key])} {name}.", [x.get("id", "") for x in new[key] if x.get("id")]
+    label = lambda x: x.get("id") or x["name"]
+    before, after = ({label(x): x for x in doc[key]} for doc in (old, new))
+    parts = [("thêm", [i for i in after if i not in before]), ("sửa", [i for i in after if i in before and after[i] != before[i]]), ("bỏ", [i for i in before if i not in after])]
+    text = "; ".join(f"{what} {', '.join(ids)}" for what, ids in parts if ids)
+    return f"Thay đổi so với bản trước: {text or f'không đổi {name} nào'}.", [i for _, ids in parts for i in ids if re.fullmatch(r"N?FR-\d+", i)]
+
+
+def answers_text(answers):
+    return "\n".join(f"{a['ticket']}: {a['note']}" for a in answers)
+
+
 def stage_ba(cfg, gw, run):
-    answers = [q["answer"] for q in run.get("questions", [])]
-    quotable = flat(" ".join([run["idea"], *run.get("notes_ba", []), *answers]))
+    quotable, old = flat(" ".join(user_texts(run))), run.get("ba")
 
     def check(v):
         errors = unique(v["rules"], "rules") + unique(v["requirements"], "requirements") + unique(v["stories"], "stories")
@@ -215,11 +187,11 @@ def stage_ba(cfg, gw, run):
         errors += uncovered({r["id"] for r in v["rules"]}, v["requirements"], "yêu cầu", "rules")
         errors += [f"{s['id']} chưa có acceptance" for s in v["stories"] if not s["acceptance"]]
         errors += uncovered({r["id"] for r in v["requirements"]}, v["stories"], "user story")
-        errors += question_errors(v["questions"], cfg["limits"]["max_questions"])
+        errors += question_errors(v["questions"], cfg["limits"]["max_questions"]) + answer_errors(run, "ba", v["responses"], ("fixed", "declined"))
         srs_md(v), stories_md(v)  # fails here, not later, when a field is missing
         return errors
 
-    source = f"# Ý TƯỞNG FEATURE\n{run['idea']}{notes(run, 'ba')}"
+    source = f"# Ý TƯỞNG FEATURE\n{run['idea']}{incoming(run, 'ba')}"
     last = {"doc": run.get("ba")}
 
     def draft(findings):
@@ -227,9 +199,12 @@ def stage_ba(cfg, gw, run):
         last["doc"] = gw.structured("ba", prompt, BA_CONTRACT, check, Toolbox(cfg, run.worktree))
         return last["doc"]
 
-    audited(cfg, gw, run, "ba", draft, source)
+    ba, answers = audited(cfg, gw, run, "ba", draft, source)
     write_ba(run)
     push(cfg, run)
+    close(run, "ba", answers, "Đã phân tích xong.")
+    text, refs = difference(old, ba, "requirements", "yêu cầu")
+    hand_over(run, "sa", "ba", f"Yêu cầu: {ba['title']}", text, answers_text(answers), refs)
 
 
 def write_ba(run):
@@ -267,12 +242,20 @@ def stories_md(ba):
 # ---------- SA ----------
 
 def stage_sa(cfg, gw, run):
+    write_ba(run)  # the questions got their final status when the person let the document through
+    old, held = run.get("sa"), sorted({t for x in tickets(run, "accepted", "sa") for t in x["tasks"]})
+
     def check(v):
-        errors = uncovered(req_ids(run), v["components"], "component") + question_errors(v["questions"], cfg["limits"]["max_questions"])
+        errors = answer_errors(run, "sa", v["responses"], ("fixed", "declined", "returned"))
+        if v["returns"]:
+            errors += [f"returns '{x['title']}' cần reason, evidence và refs là id yêu cầu có thật" for x in v["returns"]
+                       if not (x["reason"] and x["evidence"] and x["refs"] and set(x["refs"]) <= req_ids(run))]
+            return errors
+        errors += uncovered(req_ids(run), v["components"], "component") + question_errors(v["questions"], cfg["limits"]["max_questions"])
         design_md(run["ba"], v)  # fails here, not later, when a field is missing
         return errors
 
-    source = f"# TÀI LIỆU BA\n{as_json({k: v for k, v in run['ba'].items() if k != 'questions'})}{notes(run, 'sa')}"
+    source = f"# TÀI LIỆU BA\n{as_json({k: v for k, v in run['ba'].items() if k != 'questions'})}{incoming(run, 'sa')}"
     last = {"doc": run.get("sa")}
 
     def draft(findings):
@@ -281,17 +264,20 @@ def stage_sa(cfg, gw, run):
         last["doc"] = gw.structured("sa", prompt, SA_CONTRACT, check, Toolbox(cfg, run.worktree))
         return last["doc"]
 
-    audited(cfg, gw, run, "sa", draft, source)
+    sa, answers = audited(cfg, gw, run, "sa", draft, source)
+    close(run, "sa", answers, "Đã trả ngược về BA." if sa.get("returns") else "Đã thiết kế xong.")
+    if sa.get("returns"):
+        for x in sa["returns"]:
+            open_ticket(run, "ba", "sa", "return", x["title"], x["reason"], x["evidence"], x["refs"], held, "ba")
+        return
     write_sa(run)
     push(cfg, run)
+    hand_over(run, "delivery", "sa", f"Thiết kế: {run['ba']['title']}", difference(old, sa, "components", "thành phần")[0], answers_text(answers))
 
 
 def write_sa(run):
     sa = run["sa"]
     write_docs(run, {"03-design.md": design_md(run["ba"], sa) + questions_md(run, "sa") + audit_md(run, "sa")}, f"docs: thiết kế cho {run['ba']['title']}")
-
-
-WRITERS = {"ba": write_ba, "sa": write_sa}
 
 
 def design_md(ba, sa):
@@ -339,7 +325,7 @@ def waves(tasks):
     return [[t for t in tasks if level[t["id"]] == n] for n in range(1, max(level.values(), default=0) + 1)]
 
 
-def plan_errors(tasks, wanted, limit):
+def plan_errors(tasks, wanted, limit, finished=()):
     errors = unique(tasks, "tasks") + uncovered(wanted, tasks, "task")
     ids = {t["id"] for t in tasks}
     errors += [f"id {i} phải là T-nn" for i in ids if not re.fullmatch(r"T-\d+", i)]
@@ -355,22 +341,42 @@ def plan_errors(tasks, wanted, limit):
         return ["depends_on tạo thành vòng lặp, không task nào chạy được"]
     for n, a in enumerate(tasks):
         for b in tasks[n + 1:]:
+            if a["id"] in finished or b["id"] in finished:
+                continue  # one of them is not going to run again
             both = {f.lower().removeprefix("./") for f in a["files"]} & {f.lower().removeprefix("./") for f in b["files"]}
             if both and a["id"] not in before[b["id"]] and b["id"] not in before[a["id"]]:
                 errors.append(f"{a['id']} và {b['id']} cùng sửa {', '.join(sorted(both))} nên không được chạy song song; thêm depends_on hoặc chia lại")
     return errors
 
 
-def stage_plan(cfg, gw, run):
-    def check(v):
-        plan_md(run["ba"], v) if not (errors := plan_errors(v["tasks"], req_ids(run), cfg["limits"]["max_tasks"])) else None
-        return errors + ([] if v["summary"] else ["Thiếu summary"])
+def same_work(a, b):
+    return all(a[k] == b[k] for k in ("description", "files", "covers", "done_when"))
 
-    prompt = (f"# TÀI LIỆU BA\n{as_json(run['ba'])}\n\n# THIẾT KẾ\n{as_json(run['sa'])}{decisions(run)}{notes(run, 'plan')}"
-              f"{fix_text([], run.get('plan'))}\n\n# FILE TRONG REPO\n{Toolbox(cfg, run.worktree).run('list_files', '{}')}"
+
+def stage_plan(cfg, gw, run):
+    write_sa(run)
+    old = {t["id"]: t for t in (run.get("plan") or {}).get("tasks", [])}
+    finished = {i for i, s in run.get("task_state", {}).items() if s["status"] == "done"}
+
+    def kept(v):
+        return {t["id"] for t in v["tasks"] if t["id"] in finished - set(v["redo"]) and same_work(t, old[t["id"]])}
+
+    def check(v):
+        errors = [f"Không được bỏ task đã xong {i}; cần hoàn tác thì tạo task mới" for i in sorted(finished - {t["id"] for t in v["tasks"]})]
+        errors += [f"redo nhắc tới task chưa từng xong: {i}" for i in v["redo"] if i not in finished]
+        errors += plan_errors(v["tasks"], req_ids(run), cfg["limits"]["max_tasks"] + len(finished), kept(v)) + ([] if v["summary"] else ["Thiếu summary"])
+        if not errors:
+            plan_md(run["ba"], v)
+        return errors
+
+    before = f"\n\n# KẾ HOẠCH TRƯỚC\n{as_json(run['plan'])}\n\nTask đã xong: {', '.join(sorted(finished)) or 'chưa có'}" if old else ""
+    prompt = (f"# TÀI LIỆU BA\n{as_json(run['ba'])}\n\n# THIẾT KẾ\n{as_json(run['sa'])}{decisions(run)}{incoming(run, 'delivery')}{before}"
+              f"\n\n# FILE TRONG REPO\n{Toolbox(cfg, run.worktree).run('list_files', '{}')}"
               f"\n\nChia thành task. Tối đa {cfg['limits']['parallel']} task chạy cùng lúc.")
     plan = gw.structured("pm", prompt, PLAN_CONTRACT, check, Toolbox(cfg, run.worktree))
-    run.save(plan=plan, task_state={})
+    keep = kept(plan)
+    run.save(plan=plan, task_state={i: s for i, s in run.get("task_state", {}).items() if i in keep}, plan_rev=run["rev"], delivered=False, review_round=0)
+    close(run, "delivery", text=plan["summary"])
     write_docs(run, {"04-plan.md": plan_md(run["ba"], plan)}, f"docs: kế hoạch task cho {run['ba']['title']}")
     push(cfg, run)
 
@@ -406,13 +412,42 @@ def mark(run, task_id, status, **more):
     run.save(task_state=state)
 
 
-def stage_dev(cfg, gw, run, say):
+def ready_tasks(run):
+    state = run.get("task_state", {})
+    done = {i for i, s in state.items() if s["status"] == "done"}
+    return [t for t in run["plan"]["tasks"] if t["id"] not in state and set(t["depends_on"]) <= done]
+
+
+def finished(run):
+    return all(run.get("task_state", {}).get(t["id"], {}).get("status") == "done" for t in run["plan"]["tasks"])
+
+
+def can_build(run):
+    """Delivery works only from the version of BA and SA that the person let in."""
+    if not run.get("plan") or run["plan_rev"] != run["rev"] or tickets(run, "accepted"):
+        return False
+    asked = tickets(run, "pending", kind="return", sender=("dev", "reviewer"))
+    return bool(ready_tasks(run)) or (finished(run) and not run.get("delivered") and not asked)
+
+
+def block(run, task_id, p):
+    """A dev who cannot do a task sends proof to the gate of SA. Tasks stopped by the same cause share one ticket."""
+    same = next((t for t in tickets(run, "pending", kind="return") if t["id"] == p["same_as"]), None)
+    if same:
+        update(run, same["id"], tasks=sorted({*same["tasks"], *([task_id] if task_id else [])}), evidence=f"{same['evidence']}\n\n{task_id}: {p['evidence']}")
+        return same["id"]
+    return open_ticket(run, "sa", "dev", "return", p["title"], p["reason"], p["evidence"], p["refs"], [task_id] if task_id else [], p["suspect"])["id"]
+
+
+def stage_dev(cfg, gw, run, say, collect):
     """Runs every task whose dependencies are done, several at a time, and merges each result into the feature branch.
 
     Only this thread touches the feature branch and the state branch. A task that runs beside another one
     has its own worktree; a task that runs alone works directly on the feature worktree, so setup is not repeated.
+    A task that is blocked waits for its ticket while the others go on. A decision of the person that gives work to
+    any department lets the running tasks finish and then stops, because that work comes first.
     """
-    tree, tasks, limit = run.worktree, run["plan"]["tasks"], cfg["limits"]["parallel"]
+    tree, limit = run.worktree, cfg["limits"]["parallel"]
     if cfg["project"]["setup"] and not run.get("setup_done"):
         say("  cài đặt dự án")
         set_up(cfg, tree)
@@ -421,13 +456,11 @@ def stage_dev(cfg, gw, run, say):
         run.save(baseline=[r["command"] for r in run_checks(cfg, tree) if not r["passed"]])
         if run["baseline"]:
             say("  Lưu ý: trước khi AI sửa, các lệnh này đã lỗi sẵn: " + ", ".join(run["baseline"]))
-    run.save(task_state={i: s for i, s in run.get("task_state", {}).items() if s["status"] == "done"})
     active, clashes, error = {}, {}, None
     with ThreadPoolExecutor(max_workers=limit) as pool:
         while True:
-            state = run["task_state"]
-            done = {i for i, s in state.items() if s["status"] == "done"}
-            ready = [t for t in tasks if t["id"] not in state and set(t["depends_on"]) <= done] if not error else []
+            done = {i for i, s in run["task_state"].items() if s["status"] == "done"}
+            ready = [] if error or tickets(run, "accepted") else ready_tasks(run)
             alone = not active and (limit == 1 or len(ready) == 1)
             for task in ready[:limit - len(active)]:
                 own = tree if alone else fork(run, task["id"])
@@ -448,10 +481,18 @@ def stage_dev(cfg, gw, run, say):
                     push(cfg, run)  # after each task, so another machine can continue from here
                     mark(run, task["id"], "done", passed=passed, commit=git(tree, "rev-parse", "HEAD").strip())
                     say(f"  ✓ {task['id']}{'' if passed else ' (kiểm tra còn lỗi)'}")
+                except Blocked as b:
+                    if own != tree:
+                        drop(run, own)
+                    ticket = block(run, task["id"], b.problem)
+                    mark(run, task["id"], "blocked", ticket=ticket)
+                    say(f"  ⏸ {task['id']} không làm được, gửi phiếu {ticket} tới cổng SA: {b.problem['title']}")
                 except FlowError as e:
                     mark(run, task["id"], "failed", error=str(e)[:500])
                     say(f"  ✖ {task['id']} {e}")
                     error = error or e
+            run.checkpoint()
+            collect(run)
     if error:
         raise error
     run.checkpoint()
@@ -488,13 +529,28 @@ def merge(run, own, clashes, task_id):
     return True
 
 
+def dev_tickets(run, task_id):
+    """How earlier tickets about this task ended, and the ones still waiting, so that one cause gives one ticket."""
+    old = [{k: t[k] for k in ("id", "status", "title", "reason", "note", "answer")} for t in tickets(run, ("back", "rejected", "done"), kind="return") if task_id in t["tasks"]]
+    wait = [{k: t[k] for k in ("id", "title", "reason")} for t in tickets(run, "pending", kind="return")]
+    return (f"\n\n# PHIẾU CŨ CỦA TASK NÀY (rejected: làm theo note, không trả lại cùng lý do; back: bổ sung bằng chứng hoặc tự xử lý)\n{as_json(old)}" if old else "") + (
+        f"\n\n# PHIẾU ĐANG CHỜ (cùng nguyên nhân thì dùng same_as khi gọi report_problem)\n{as_json(wait)}" if wait else "")
+
+
 def work(cfg, gw, run, task, tree, done, say):
     if tree != run.worktree:
         set_up(cfg, tree)
     prompt = (f"# TASK CẦN LÀM\n{as_json(task)}\n\n# YÊU CẦU VÀ USER STORY\n{as_json(run['ba'])}\n\n"
-              f"# THIẾT KẾ\n{as_json(run['sa'])}{decisions(run)}\n\n"
+              f"# THIẾT KẾ\n{as_json(run['sa'])}{decisions(run)}{dev_tickets(run, task['id'])}\n\n"
               f"Các task đã xong: {', '.join(done) or 'chưa có'}. Task khác có thể đang chạy song song, nên chỉ sửa file thuộc task này. Kèm test.")
     return implement(cfg, gw, run, tree, prompt, f"feat({run['slug']}): {task['id']} {task['title']}", lambda text: say(f"    {task['id']}: {text}"))
+
+
+def stop_if_blocked(tree, box):
+    if box.problem:
+        git(tree, "reset", "--hard", "-q")
+        git(tree, "clean", "-fdq")
+        raise Blocked(box.problem)
 
 
 def implement(cfg, gw, run, tree, prompt, message, say):
@@ -503,6 +559,7 @@ def implement(cfg, gw, run, tree, prompt, message, say):
     git(tree, "clean", "-fdq")
     box = Toolbox(cfg, tree, write=True)
     text, messages = gw.agent("dev", prompt, box)
+    stop_if_blocked(tree, box)
     for attempt in range(cfg["limits"]["fix_attempts"] + 1):
         bad = failures(run_checks(cfg, tree))
         if not bad:
@@ -513,6 +570,7 @@ def implement(cfg, gw, run, tree, prompt, message, say):
         say(f"kiểm tra lỗi, sửa lần {attempt + 1}")
         messages.append({"role": "user", "content": "Lệnh kiểm tra bị lỗi. Sửa nguyên nhân, không xóa hay nới lỏng test:\n" + bad})
         text = gw._loop("dev", messages, box)
+        stop_if_blocked(tree, box)
     if not commit(tree, message, box.changed):
         say("không có thay đổi nào để commit")
     run.log(event="implement", message=message, changed=sorted(box.changed), answer=text[:2000])
@@ -535,7 +593,9 @@ def is_blocking(review):
 
 
 def stage_review(cfg, gw, run, say):
+    """True when the work can go to the PR. False when a ticket at a gate has to be decided first."""
     rounds = cfg["limits"]["review_rounds"]
+    run.save(review_posted=False)
     while True:
         n = run.get("review_round", 0)
         checks = run_checks(cfg, run.worktree)
@@ -544,14 +604,31 @@ def stage_review(cfg, gw, run, say):
         run.save(review=review, checks=[{k: c[k] for k in ("command", "passed")} for c in checks], ready=ok)
         run.checkpoint()
         say(f"  vòng {n + 1}: {'đạt' if ok else 'còn vấn đề chặn'}, {len(review['findings'])} nhận xét")
+        if upstream_faults(run, review, say):
+            return False
         if ok or n >= rounds:
-            return
+            return True
         prompt = (f"# REVIEWER YÊU CẦU SỬA\n{as_json(review)}\n\n# KẾT QUẢ KIỂM TRA\n{failures(checks) or 'Đạt'}\n\n"
                   f"# YÊU CẦU\n{as_json(run['ba'])}\n\n# THIẾT KẾ\n{as_json(run['sa'])}{decisions(run)}\n\n"
                   "Sửa các mục blocking, important và yêu cầu chưa met. Nhận xét nào sai thì giải thích, đừng sửa bừa.")
-        implement(cfg, gw, run, run.worktree, prompt, f"fix({run['slug']}): sửa theo review vòng {n + 1}", lambda text: say("    " + text))
+        try:
+            implement(cfg, gw, run, run.worktree, prompt, f"fix({run['slug']}): sửa theo review vòng {n + 1}", lambda text: say("    " + text))
+        except Blocked as b:
+            say(f"  ⏸ dev không sửa được, gửi phiếu {block(run, '', b.problem)} tới cổng SA: {b.problem['title']}")
+            return False
         push(cfg, run)
         run.save(review_round=n + 1)
+
+
+def upstream_faults(run, review, say):
+    """Blocking findings that the dev must not patch over go to the gate of SA, one ticket for each origin."""
+    for origin, suspect in (("design", "sa"), ("requirement", "ba")):
+        found = [f for f in review["findings"] if f["severity"] == "blocking" and f["origin"] == origin]
+        if found:
+            t = open_ticket(run, "sa", "reviewer", "return", found[0]["title"] + (f" và {len(found) - 1} điểm khác" if found[1:] else ""),
+                            "\n".join(f"{f['title']}: {f['detail']}" for f in found), "\n".join(f"{f['file']}:{f['line']}. Đề xuất: {f['suggestion']}" for f in found), suspect=suspect)
+            say(f"  ⏸ lỗi từ {'thiết kế' if suspect == 'sa' else 'yêu cầu'}, gửi phiếu {t['id']} tới cổng SA")
+    return bool(tickets(run, "pending", kind="return", sender="reviewer"))
 
 
 def review_once(cfg, gw, run, checks):
@@ -572,11 +649,13 @@ def review_once(cfg, gw, run, checks):
         for f in v["findings"]:
             if f["severity"] not in ("blocking", "important", "nit"):
                 errors.append(f"severity không hợp lệ: {f['severity']}")
+            if f["origin"] not in ("code", "design", "requirement"):
+                errors.append(f"origin không hợp lệ: {f['origin']}")
             f["title"], f["detail"], f["suggestion"], f["file"], f["line"]
         [c["evidence"] for c in v["coverage"]], v["summary"]
         return errors
 
-    prompt = (f"# YÊU CẦU VÀ USER STORY\n{as_json(run['ba'])}\n\n# THIẾT KẾ\n{as_json(run['sa'])}{decisions(run)}\n\n"
+    prompt = (f"# YÊU CẦU VÀ USER STORY\n{as_json(run['ba'])}\n\n# THIẾT KẾ\n{as_json(run['sa'])}{decisions(run)}{incoming(run, 'delivery')}\n\n"
               f"# KẾT QUẢ KIỂM TRA\n{failures(checks) or 'Tất cả đạt' if checks else 'Dự án chưa cấu hình lệnh kiểm tra'}\n\n"
               f"# DIFF\n{diff[:cap]}{note}\n\nReview độc lập. Đọc thêm file xung quanh khi cần.")
     return gw.structured("reviewer", prompt, REVIEW_CONTRACT, check, Toolbox(cfg, run.worktree))
@@ -587,7 +666,7 @@ def review_once(cfg, gw, run, checks):
 def stage_pr(cfg, run):
     tree, slug = run.worktree, run["slug"]
     push(cfg, run)
-    found = json.loads(sh(["gh", "pr", "list", "--head", run["branch"], "--state", "open", "--json", "number,url"], tree) or "[]")
+    found = json.loads(sh(["gh", "pr", "list", "--head", run["branch"], "--state", "open", "--json", "number,url,isDraft"], tree) or "[]")
     if not found:
         args = ["gh", "pr", "create", "--base", cfg["project"]["base"], "--head", run["branch"],
                 "--title", run["ba"]["title"], "--body-file", "-"]
@@ -600,10 +679,17 @@ def stage_pr(cfg, run):
             if "draft pull requests are not supported" not in str(e).lower():
                 raise
             sh([*args[:-1], "-", "--title", "[NHÁP] " + run["ba"]["title"]], tree, stdin=pr_body(cfg, run))
-        found = json.loads(sh(["gh", "pr", "list", "--head", run["branch"], "--state", "open", "--json", "number,url"], tree))
+        found = json.loads(sh(["gh", "pr", "list", "--head", run["branch"], "--state", "open", "--json", "number,url,isDraft"], tree))
         if not found:
             raise FlowError("Đã tạo PR nhưng GitHub chưa trả về. Chạy continue để thử lại.")
-    run.save(pr=found[0])
+    else:  # a later round on the same PR
+        sh(["gh", "pr", "edit", str(found[0]["number"]), "--body-file", "-"], tree, stdin=pr_body(cfg, run))
+        if found[0].get("isDraft") and run["ready"]:
+            try:
+                sh(["gh", "pr", "ready", str(found[0]["number"])], tree)
+            except FlowError:
+                pass  # the token may not be allowed to; the text of the PR already says that it is ready
+    run.save(pr={k: found[0][k] for k in ("number", "url")}, delivered=True)
     if not run.get("review_posted"):
         sh(["gh", "api", "--method", "POST", f"repos/{{owner}}/{{repo}}/pulls/{found[0]['number']}/reviews", "--input", "-"],
            tree, stdin=json.dumps(review_payload(run)))

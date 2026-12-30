@@ -21,6 +21,14 @@ class FlowError(Exception):
     """Something a person has to look at. The run can be continued afterwards."""
 
 
+class Blocked(Exception):
+    """A dev cannot do the work as designed. `problem` becomes a ticket for a person."""
+
+    def __init__(self, problem):
+        super().__init__(problem["title"])
+        self.problem = problem
+
+
 def load_config(path):
     path = Path(path).resolve()
     if not path.exists():
@@ -197,6 +205,8 @@ class Gateway:
                 messages.append({"role": "tool", "tool_call_id": c["id"],
                                  "content": toolbox.run(c["function"]["name"], c["function"].get("arguments"))
                                  if toolbox else "Lỗi: không có công cụ"})
+            if toolbox and toolbox.problem:
+                return entry["content"]
         raise FlowError(f"Agent '{role}' đã dùng hết {self.cfg['limits']['agent_steps']} bước mà chưa xong.")
 
     def structured(self, role, prompt, contract, check, toolbox=None):

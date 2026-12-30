@@ -24,13 +24,14 @@ Chạy trong thư mục này:
 
 ```
 python -m baton new "Cho phép người dùng xuất báo cáo ra Excel" --repo D:\code\du-an --slug export-excel
-python -m baton new --idea-file y-tuong.md --repo D:\code\du-an --pause
+python -m baton new --idea-file y-tuong.md --repo D:\code\du-an --auto
 python -m baton continue export-excel
-python -m baton continue export-excel --note "Q-01: Chỉ admin được xuất"
+python -m baton decide export-excel P-02 back --note "Q-01: Chỉ admin được xuất"
+python -m baton decide export-excel P-05 accept
 python -m baton status
 ```
 
-- Mặc định chạy thẳng tới PR, chỉ dừng khi có câu hỏi hoặc vấn đề chặn. `--pause` dừng thêm sau BA, SA và sau khi chia task để bạn duyệt.
+- Mỗi lần chuyển giữa BA, SA và Delivery là một phiếu chờ bạn ở cổng, kể cả khi bước sau trả ngược về. `--auto` tự nhận phiếu bàn giao không có gì chặn; phiếu trả ngược vẫn chờ bạn.
 - Lỗi giữa chừng (mạng, hết ngân sách token): chạy `continue`, tool làm tiếp từ bước dang dở.
 - Trạng thái, worktree và nhật ký nằm ở `~/.baton/<slug>/`.
 

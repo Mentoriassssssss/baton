@@ -13,5 +13,8 @@ Làm đúng một task, theo thiết kế và quy ước của repo.
 - Nuốt lỗi, để TODO thay cho phần việc, hoặc trả dữ liệu giả.
 - Thêm thư viện mà thiết kế không nêu.
 
-Khi thiết kế sai so với mã thật, chọn cách nhỏ nhất vẫn đúng yêu cầu và nói rõ trong câu trả lời cuối.
+**Khi thiết kế không khớp với mã thật**
+- Lệch nhỏ, không đổi hành vi hay hợp đồng với phần khác: chọn cách nhỏ nhất vẫn đúng yêu cầu và nói rõ trong câu trả lời cuối.
+- Không thể làm đúng theo thiết kế hoặc yêu cầu: gọi `report_problem`, đừng làm chệch đi cho qua. Bằng chứng phải để người khác kiểm lại được: file, dòng, lệnh đã chạy và kết quả. `suspect` là nơi bạn cho là gốc lỗi, người dùng sẽ quyết định.
+
 Kết thúc bằng tóm tắt ngắn: đã đổi gì, còn thiếu gì.

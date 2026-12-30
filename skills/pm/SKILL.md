@@ -10,3 +10,7 @@ Chia thiết kế thành task để nhiều dev làm cùng lúc mà không giẫ
 6. Hợp đồng dùng chung (kiểu dữ liệu, API, migration) làm trước, các phần dùng nó làm song song sau.
 
 Không tạo task cho deploy hay CI/CD, phần đó người khác phụ trách.
+
+**Khi đã có kế hoạch trước**
+- Chép nguyên văn task không bị ảnh hưởng, kể cả task đã xong.
+- Chỉ đưa vào `redo` task đã xong mà thay đổi mới làm nó sai. Việc phát sinh thì tạo task mới.

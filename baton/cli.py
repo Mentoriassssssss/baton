@@ -3,11 +3,12 @@ import re
 import sys
 from pathlib import Path
 
+from . import gates
 from .core import FlowError, Gateway, Run, load_config, slugify
 from .repo import git
-from .stages import approve, needs_decision, stage_ba, stage_dev, stage_plan, stage_pr, stage_review, stage_sa, take_answers
+from .stages import can_build, finished, stage_ba, stage_dev, stage_plan, stage_pr, stage_review, stage_sa
+from .sync import collect
 
-AFTER = {"ba": "sa", "sa": "plan", "plan": "dev"}  # steps a person can be asked to approve
 HOME = Path.home() / ".baton"
 NAMES = {"ba": "BA phân tích", "sa": "SA thiết kế", "plan": "PM chia task", "dev": "Dev viết code", "review": "Reviewer", "pr": "Tạo PR"}
 
@@ -33,7 +34,8 @@ def start(cfg, args):
     run.folder.mkdir(parents=True, exist_ok=True)
     git(repo, "worktree", "add", "-b", branch, str(run.worktree), sha)
     run.save(slug=slug, idea=idea.strip(), repo=str(repo), branch=branch, base_sha=sha,
-             stage="ba", waiting="", pause=args.pause, config=str(Path(args.config).resolve()))
+             stage="ba", auto=args.auto, config=str(Path(args.config).resolve()))
+    gates.open_ticket(run, "ba", "user", "idea", "Ý tưởng mới", idea.strip(), status="accepted")
     return run
 
 
@@ -54,7 +56,8 @@ def ensure_worktree(cfg, run, repo):
 
 
 def advance(cfg, run):
-    run.save(error="")
+    unfinished = ("failed", "running")  # left by a run that stopped halfway: do these tasks again
+    run.save(error="", task_state={i: s for i, s in run.get("task_state", {}).items() if s["status"] not in unfinished})
     try:
         advance_stages(cfg, run)
     except FlowError as e:
@@ -66,49 +69,45 @@ def advance(cfg, run):
 
 def advance_stages(cfg, run):
     gw = Gateway(cfg, run)
-    while run["stage"] != "done":
-        stage = run["stage"]
-        say(f"▶ {NAMES[stage]}")
+
+    def step(name):
+        run.save(stage=name)
+        say(f"▶ {NAMES[name]}")
         run.checkpoint()
-        if stage in AFTER:
-            {"ba": stage_ba, "sa": stage_sa, "plan": stage_plan}[stage](cfg, gw, run)
-            asks = needs_decision(run, stage)
-            if asks or run["pause"]:
-                run.save(waiting=stage)
-                return show_wait(run, asks)
-            approve(run, stage)
-            run.save(stage=AFTER[stage])
-        elif stage == "dev":
-            stage_dev(cfg, gw, run, say)
-            run.save(stage="review")
-        elif stage == "review":
-            stage_review(cfg, gw, run, say)
-            run.save(stage="pr")
-        elif stage == "pr":
-            stage_pr(cfg, run)
-            run.save(stage="done")
-    say(f"✔ {'PR sẵn sàng để bạn review' if run['ready'] else 'PR NHÁP, còn vấn đề chặn'}: {run['pr']['url']}")
-    say(f"  Đã dùng {run['tokens']:,} token")
+
+    while True:
+        collect(run)
+        gate = next((g for g in gates.GATES if gates.tickets(run, "accepted", g)), None)  # upstream first
+        if gate:
+            step({"ba": "ba", "sa": "sa", "delivery": "plan"}[gate])
+            {"ba": stage_ba, "sa": stage_sa, "delivery": stage_plan}[gate](cfg, gw, run)
+        elif can_build(run):
+            if not finished(run):
+                step("dev")
+                stage_dev(cfg, gw, run, say, collect)
+            if finished(run) and can_build(run):
+                step("review")
+                if stage_review(cfg, gw, run, say) and not collect(run):
+                    step("pr")
+                    stage_pr(cfg, run)
+        else:
+            run.save(stage="done" if run.get("delivered") and not gates.tickets(run, "pending") else "wait")
+            run.checkpoint()
+            if not collect(run):  # a decision may have arrived while the last step was ending
+                break
+    show_result(run)
 
 
-def show_wait(run, asks):
-    say(f"⏸ Chờ bạn. Tài liệu: {run.worktree / 'docs' / 'features' / run['slug']}")
-    for ask in asks:
-        say(f"  {ask}")
-    say(f"  Đồng ý (dùng phương án đề xuất):  python -m baton continue {run['slug']}")
-    say(f"  Trả lời hoặc yêu cầu sửa:         python -m baton continue {run['slug']} --note \"Q-01: ...\"")
-
-
-def resume(cfg, run, note):
-    waiting = run["waiting"]
-    if note and not waiting:
-        raise FlowError("Chỉ dùng --note khi flow đang chờ bạn duyệt.")
-    if waiting and note:
-        take_answers(run, waiting, note)
-    elif waiting:
-        approve(run, waiting)
-        run.save(stage=AFTER[waiting])
-    run.save(waiting="")
+def show_result(run):
+    if run["stage"] == "done":
+        say(f"✔ {'PR sẵn sàng để bạn review' if run['ready'] else 'PR NHÁP, còn vấn đề chặn'}: {run['pr']['url']}")
+    for t in gates.tickets(run, "pending"):
+        say(f"⏸ Cổng {gates.GATES[t['gate']]}: {t['id']} từ {t['from']}: {t['title']}")
+        for ask in gates.needs_decision(run, t["from"]) if t["kind"] == "handoff" else []:
+            say(f"    {ask}")
+        ways = ["accept", *(f"forward --to {g}" for g in gates.targets(t)), 'back --note "..."', *(['reject --note "..."'] if t["kind"] == "return" else [])]
+        say(f"    python -m baton decide {run['slug']} {t['id']} {' | '.join(ways)}")
+    say(f"  Đã dùng {run.get('tokens', 0):,} token")
 
 
 def main(argv=None):
@@ -124,18 +123,27 @@ def main(argv=None):
     n.add_argument("--idea-file")
     n.add_argument("--repo", default=".")
     n.add_argument("--slug")
-    n.add_argument("--pause", action="store_true", help="dừng để bạn duyệt sau BA, SA và sau khi chia task")
+    n.add_argument("--auto", action="store_true", help="tự nhận phiếu bàn giao khi không còn gì chặn; phiếu trả ngược vẫn chờ bạn")
     c = sub.add_parser("continue", help="chạy tiếp sau khi dừng hoặc lỗi")
     c.add_argument("slug")
-    c.add_argument("--note")
     c.add_argument("--repo", help="chỉ cần khi chạy tiếp trên máy khác")
+    d = sub.add_parser("decide", help="quyết định một phiếu ở cổng, rồi chạy tiếp")
+    d.add_argument("slug")
+    d.add_argument("ticket")
+    d.add_argument("decision", choices=["accept", "forward", "back", "reject"])
+    d.add_argument("--to", choices=["ba", "sa"], default="", help="nơi nhận khi forward")
+    d.add_argument("--note", default="", help='góp ý; dòng "Q-01: ..." là câu trả lời')
+    q = sub.add_parser("request", help="gửi yêu cầu mới cho một bộ phận, rồi chạy tiếp")
+    q.add_argument("slug")
+    q.add_argument("to", choices=list(gates.GATES))
+    q.add_argument("note")
     sub.add_parser("status", help="liệt kê các feature")
     args = p.parse_args(argv)
     try:
         if args.cmd == "status":
             for f in sorted(args.runs.glob("*/state.json")):
                 r = Run(f.parent)
-                say(f"{r['slug']:<40} {r['stage']:<7} {'chờ bạn' if r['waiting'] else '':<8} {r.get('pr', {}).get('url', '')}")
+                say(f"{r['slug']:<40} {r['stage']:<7} {f"{len(gates.tickets(r, 'pending'))} phiếu" if gates.tickets(r, 'pending') else '':<8} {r.get('pr', {}).get('url', '')}")
             return 0
         cfg = load_config(args.config)
         if args.cmd == "new":
@@ -144,8 +152,11 @@ def main(argv=None):
             run = Run(args.runs / args.slug)
             if not run.data:
                 raise FlowError(f"Không có feature '{args.slug}'. Xem: status")
-            ensure_worktree(cfg, run, args.repo)
-            resume(cfg, run, args.note)
+            if not run.get("tickets"):
+                raise FlowError("Feature này tạo bằng bản Baton cũ, chưa có cổng duyệt. Hãy tạo lại từ ý tưởng.")
+            ensure_worktree(cfg, run, getattr(args, "repo", None))
+            if args.cmd in ("decide", "request"):
+                gates.decide(run, {"decision": "request", "by": "cli", **vars(args)})
         advance(cfg, run)
         return 0
     except FlowError as e:

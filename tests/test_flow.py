@@ -13,6 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parents[1]))
+from baton import gates
 from baton.cli import main
 from baton.core import load_config
 from baton.stages import AREAS, plan_errors, waves
@@ -26,24 +27,32 @@ def ask(text="Số âm?", blocking=False):
     return {"question": text, "why": "w", "options": ["Cho phép", "Cấm"], "recommended": "Cho phép", "blocking": blocking}
 
 
-def ba(covers=("FR-01",), blocking=False, quote="hàm trừ hai số"):
+def answers(*items):
+    return [{"ticket": i, "result": result, "note": "n"} for i, result in (x.split() for x in items)]
+
+
+def ba(covers=("FR-01",), blocking=False, quote="hàm trừ hai số", text="sub(a,b) trả a-b", replies=()):
     return json.dumps({"title": "Phép trừ", "summary": "Thêm sub", "actors": ["Dev"], "in_scope": ["sub"], "out_of_scope": [],
         "rules": [{"id": "R-01", "text": "trừ", "quote": quote}],
-        "requirements": [{"id": "FR-01", "kind": "functional", "text": "sub(a,b) trả a-b", "rules": ["R-01"]}],
+        "requirements": [{"id": "FR-01", "kind": "functional", "text": text, "rules": ["R-01"]}],
         "stories": [{"id": "US-01", "as_a": "dev", "i_want": "trừ", "so_that": "tính", "acceptance": ["Given 3,2 When sub Then 1"], "covers": list(covers)}],
-        "questions": [ask(blocking=blocking)]})
+        "questions": [ask(blocking=blocking)], "responses": answers(*replies)})
 
 
-SA = json.dumps({"overview": "o", "decisions": [], "components": [{"name": "calc", "change": "sub", "covers": ["FR-01"]}], "data_changes": [], "api": [],
-    "flow": "f", "risks": [], "questions": []})
+def sa(*replies, change="sub", returns=()):
+    return json.dumps({"overview": "o", "decisions": [], "components": [{"name": "calc", "change": change, "covers": ["FR-01"]}], "data_changes": [], "api": [],
+        "flow": "f", "risks": [], "questions": [], "responses": answers(*replies), "returns": [{"title": t, "reason": "r", "evidence": "e", "refs": ["FR-01"]} for t in returns]})
+
+
+SA = sa()
 
 
 def task(n, file="calc.py", after=()):
     return {"id": f"T-0{n}", "title": f"Task {n}", "description": "d", "files": [file], "covers": ["FR-01"], "depends_on": list(after), "done_when": ["x"]}
 
 
-def plan(*tasks):
-    return json.dumps({"summary": "p", "tasks": list(tasks or [task(1)])})
+def plan(*tasks, redo=()):
+    return json.dumps({"summary": "p", "tasks": list(tasks or [task(1)]), "redo": list(redo)})
 
 
 def finding(title, owner="author", **more):
@@ -54,9 +63,9 @@ def clean(stage, *findings):
     return json.dumps({"summary": "ok", "checked": [{"area": a, "note": "đã xem"} for a in AREAS[stage]], "findings": list(findings)}, ensure_ascii=False)
 
 
-def review(sev, status="met", line=4):
+def review(sev, status="met", line=4, origin="code"):
     return "```json\n" + json.dumps({"summary": "s", "coverage": [{"id": "FR-01", "status": status, "evidence": "calc.py"}],
-        "findings": [{"severity": sev, "file": "calc.py", "line": line, "title": "t", "detail": "d", "suggestion": "g"}]}) + "\n```"
+        "findings": [{"severity": sev, "file": "calc.py", "line": line, "origin": origin, "title": "t", "detail": "d", "suggestion": "g"}]}) + "\n```"
 
 
 def tool(name, **args):
@@ -70,9 +79,10 @@ CHECK = f'"{sys.executable}" -B check.py'
 GH = r'''import json, os, sys
 a = sys.argv[1:]; d = os.environ["FAKE_GH"]; f = os.path.join(d, "pr.json")
 if a[:2] == ["pr", "list"]: print(open(f).read() if os.path.exists(f) else "[]")
+elif a[:2] in (["pr", "edit"], ["pr", "ready"]): open(os.path.join(d, a[1] + ".txt"), "w").write(sys.stdin.read() if a[1] == "edit" else "x")
 elif a[:2] == ["pr", "create"]:
     json.dump({"args": a, "body": sys.stdin.read()}, open(os.path.join(d, "create.json"), "w"))
-    open(f, "w").write('[{"number": 7, "url": "https://x/pull/7"}]')
+    open(f, "w").write('[{"number": 7, "url": "https://x/pull/7", "isDraft": false}]')
 elif a[0] == "api": open(os.path.join(d, "review.json"), "w").write(sys.stdin.read())
 else: sys.exit("unexpected " + " ".join(a))
 '''
@@ -147,7 +157,13 @@ checks = [{json.dumps(CHECK)}]
         return main(["--config", str(self.cfg), "--runs", str(self.dir / "runs"), *args])
 
     def new(self, *extra):
-        return self.cli("new", IDEA, "--repo", str(self.repo), "--slug", "sub", *extra)
+        return self.cli("new", IDEA, "--repo", str(self.repo), "--slug", "sub", *(extra or ["--auto"]))
+
+    def decide(self, ticket, what, note="", to=""):
+        return self.cli("decide", "sub", ticket, what, "--note", note, *(["--to", to] if to else []))
+
+    def pending(self):
+        return [(t["id"], t["gate"], t["from"], t["kind"]) for t in self.state()["tickets"] if t["status"] == "pending"]
 
     def state(self):
         return json.loads((self.dir / "runs/sub/state.json").read_text(encoding="utf-8"))
@@ -177,11 +193,11 @@ checks = [{json.dumps(CHECK)}]
         self.assertEqual(len([x for x in log.splitlines() if not x.startswith("docs")]), 2)
 
     def test_blocking_question_then_note(self):
-        self.script = {"ba": [ba(blocking=True), ba(quote="chỉ cho số âm nhỏ")], "sa": [SA],
+        self.script = {"ba": [ba(blocking=True), ba(quote="chỉ cho số âm nhỏ", replies=["P-03 fixed"])], "sa": [SA],
                        "dev": [tool("write_file", path="calc.py", content=GOOD), "xong"], "rev": [review("nit", line=99)]}
         self.assertEqual(self.new(), 0)
-        self.assertEqual(self.state()["waiting"], "ba")
-        self.assertEqual(self.cli("continue", "sub", "--note", "Q-01: Chỉ cho số âm nhỏ"), 0)
+        self.assertEqual(self.pending(), [("P-02", "sa", "ba", "handoff")])
+        self.assertEqual(self.decide("P-02", "back", "Q-01: Chỉ cho số âm nhỏ"), 0)
         self.assertEqual(self.state()["stage"], "done")
         posted = json.loads((self.dir / "review.json").read_text())
         self.assertEqual(posted["comments"], [])
@@ -191,16 +207,16 @@ checks = [{json.dumps(CHECK)}]
 
     def test_audit_sends_work_back_and_asks_the_person(self):
         asked = finding("Ai được dùng?", "user", blocking=True)
-        self.script = {"ba": [ba(), ba(), ba(quote="chỉ admin")], "sa": [SA], "dev": [tool("write_file", path="calc.py", content=GOOD), "x"], "rev": [review("nit")],
+        self.script = {"ba": [ba(), ba(), ba(quote="chỉ admin", replies=["P-03 fixed"])], "sa": [SA], "dev": [tool("write_file", path="calc.py", content=GOOD), "x"], "rev": [review("nit")],
                        "audit": ['{"summary": "ok", "checked": [], "findings": []}', clean("ba", finding("Thiếu đường lỗi")), clean("ba", asked), clean("ba"), clean("sa")]}
         self.assertEqual(self.new(), 0)
         state = self.state()
-        self.assertEqual((state["waiting"], state["audit"]["ba"]["fixed"], state["audit"]["ba"]["open"]), ("ba", ["Thiếu đường lỗi"], []))
+        self.assertEqual((self.pending()[0][1], state["audit"]["ba"]["fixed"], state["audit"]["ba"]["open"]), ("sa", ["Thiếu đường lỗi"], []))
         self.assertEqual([(q["id"], q["status"]) for q in state["questions"]], [("Q-01", "open"), ("Q-02", "open")])
         self.assertIn("checked thiếu", json.dumps(self.seen, ensure_ascii=False))
-        self.assertEqual(self.cli("continue", "sub", "--note", "Q-02: Chỉ admin\nviết ngắn hơn"), 0)
+        self.assertEqual(self.decide("P-02", "back", "Q-02: Chỉ admin\nviết ngắn hơn"), 0)
         state = self.state()
-        self.assertEqual(state["notes_ba"], ["viết ngắn hơn"])
+        self.assertEqual(state["tickets"][2]["reason"], "viết ngắn hơn")
         self.assertEqual([q["status"] for q in state["questions"]], ["assumed", "answered"])
         srs = self.sh("git", "show", "feature/sub:docs/features/sub/01-srs.md")
         self.assertIn("chưa ai xác nhận", srs)
@@ -211,7 +227,7 @@ checks = [{json.dumps(CHECK)}]
         bad = clean("ba", finding("Mâu thuẫn", blocking=True))
         self.script = {"ba": [ba(), ba()], "audit": [bad, bad]}
         self.assertEqual(self.new(), 0)
-        self.assertEqual(self.state()["waiting"], "ba")
+        self.assertEqual(self.pending(), [("P-02", "sa", "ba", "handoff")])
 
     def test_independent_tasks_run_at_the_same_time(self):
         together, order, lock = threading.Barrier(2, timeout=10), [], threading.Lock()
@@ -274,16 +290,130 @@ checks = [{json.dumps(CHECK)}]
         self.assertEqual(plan_errors(ok, {"FR-01"}, 9), [])
         self.assertEqual([[t["id"] for t in w] for w in waves(ok)], [["T-01"], ["T-02", "T-04"], ["T-03"]])
 
-    def test_pause_after_each_document(self):
+    def test_every_handoff_waits_at_a_gate(self):
         self.script = {"ba": [ba()], "sa": [SA], "dev": [tool("write_file", path="calc.py", content=GOOD), "x"], "rev": [review("nit")]}
-        self.new("--pause")
-        self.assertEqual(self.state()["waiting"], "ba")
-        self.cli("continue", "sub")
-        self.assertEqual(self.state()["waiting"], "sa")
-        self.cli("continue", "sub")
-        self.assertEqual(self.state()["waiting"], "plan")
-        self.cli("continue", "sub")
+        self.cli("new", IDEA, "--repo", str(self.repo), "--slug", "sub")
+        self.assertEqual(self.pending(), [("P-02", "sa", "ba", "handoff")])
+        self.assertEqual(self.cli("continue", "sub"), 0)
+        self.assertEqual(len(self.pending()), 1, "continue alone lets nothing through")
+        self.assertEqual(self.decide("P-02", "reject", "x"), 1)
+        self.assertEqual(self.decide("P-02", "back"), 1)
+        self.assertEqual(self.decide("P-02", "forward", to="ba"), 1)
+        self.decide("P-02", "accept")
+        self.assertEqual(self.pending(), [("P-03", "delivery", "sa", "handoff")])
+        self.decide("P-03", "accept")
+        self.assertEqual((self.state()["stage"], self.pending()), ("done", []))
+        self.assertEqual(self.decide("P-03", "accept"), 1)
+
+    PROBLEM = dict(title="calc không có số thực", reason="r", evidence="calc.py:1", suspect="ba", refs=["FR-01"])
+
+    def dev(self, blocked):
+        """T-02 cannot be done while `blocked` has something in it. Every other task writes its own file."""
+        self.done = []
+
+        def answer(body):
+            n = re.search(r'"id": "T-0(\d)"', body["messages"][1]["content"])[1]
+            if len(body["messages"]) > 2:
+                return "xong"
+            if n == "2" and blocked:
+                return tool("report_problem", **{**self.PROBLEM, **blocked[0]})
+            self.done.append(n)
+            return tool("write_file", path=f"m{n}.py", content=f"x = {len(self.done)}\n")
+        return answer
+
+    TASKS = staticmethod(lambda **second: (task(1, "m1.py"), {**task(2, "m2.py"), **second}, task(3, "m3.py", ["T-01"]), task(4, "m4.py", ["T-02"])))
+
+    def test_dev_returns_to_sa_and_the_person_sends_it_on_to_ba(self):
+        blocked = [{}]
+        self.script = {"dev": self.dev(blocked), "rev": [review("nit")], "pm": [plan(*self.TASKS()), plan(*self.TASKS(description="mới"))],
+                       "ba": [ba(), ba(text="sub nhận số thực", replies=["P-04 fixed"])], "sa": [SA, sa(change="float")]}
+        self.assertEqual(self.new(), 0)
+        self.assertEqual(sorted(self.done), ["1", "3"], "tasks that do not need T-02 go on")
+        self.assertEqual(self.pending(), [("P-04", "sa", "dev", "return")])
+        ticket = self.state()["tickets"][3]
+        self.assertEqual((ticket["tasks"], ticket["suspect"], ticket["evidence"]), (["T-02"], "ba", "calc.py:1"))
+        blocked.clear()
+        self.sh("git", "config", "user.name", "t")
+        state = self.dir / "runs/sub/state.json"
+        state.write_text(state.read_text(encoding="utf-8").replace('"auto": true', '"auto": false'), encoding="utf-8")
+        self.assertEqual(self.decide("P-04", "forward", "lỗi ở yêu cầu", "ba"), 0)
+        self.assertEqual(self.pending(), [("P-04", "ba", "dev", "return")])
+        self.decide("P-04", "accept")
+        self.assertIn("lỗi ở yêu cầu", self.seen[-2]["messages"][1]["content"] + self.seen[-1]["messages"][1]["content"])
+        self.assertEqual(self.pending(), [("P-05", "sa", "ba", "handoff")])
+        self.assertIn("sửa FR-01", self.state()["tickets"][4]["reason"])
+        self.decide("P-05", "accept")
+        self.assertEqual(self.pending(), [("P-06", "delivery", "sa", "handoff")])
+        self.assertEqual(len(self.done), 2)
+        self.decide("P-06", "accept")
         self.assertEqual(self.state()["stage"], "done")
+        self.assertEqual(sorted(self.done), ["1", "2", "3", "4"], "finished tasks are not done again")
+
+    def test_decision_while_tasks_are_running(self):
+        """The person accepts the ticket before the other tasks are done: running ones finish, new ones wait for the new plan."""
+        blocked, calls = [{}], []
+        inner = self.dev(blocked)
+
+        def second_design(body):
+            calls.append(sorted(self.done))
+            return sa("P-04 fixed", change="mới") if len(calls) > 1 else SA
+
+        def collect(run):
+            if any(t["id"] == "P-04" and t["status"] == "pending" for t in run["tickets"]):
+                blocked.clear()
+                gates.decide(run, {"ticket": "P-04", "decision": "accept"})
+                return 1
+            return 0
+
+        self.script = {"dev": inner, "rev": [review("nit")], "pm": [plan(*self.TASKS()), plan(*self.TASKS(description="mới"))], "ba": [ba()], "sa": second_design}
+        with mock.patch("baton.cli.collect", collect):
+            self.assertEqual(self.new(), 0)
+        self.assertNotIn("4", calls[1])
+        self.assertLess(len(calls[1]), 3)
+        self.assertEqual((self.state()["stage"], sorted(self.done)), ("done", ["1", "2", "3", "4"]))
+
+    def test_rejected_return_goes_back_to_the_dev_with_the_reason(self):
+        blocked = [{}]
+        self.script = {"dev": self.dev(blocked), "rev": [review("nit")], "pm": [plan(*self.TASKS())], "ba": [ba()], "sa": [SA]}
+        self.new()
+        blocked.clear()
+        self.assertEqual(self.decide("P-04", "reject"), 1)
+        self.assertEqual(self.decide("P-04", "reject", "dùng Decimal"), 0)
+        self.assertEqual(self.state()["stage"], "done")
+        self.assertTrue(any("dùng Decimal" in b["messages"][1]["content"] for b in self.seen if b["model"] == "dev"))
+
+    def test_sa_returns_to_ba(self):
+        self.script = {"ba": [ba()], "sa": [sa(returns=["Thiếu kiểu số"]), sa("P-04 fixed")], "dev": [tool("write_file", path="calc.py", content=GOOD), "x"], "rev": [review("nit")]}
+        self.new()
+        self.assertEqual(self.pending(), [("P-03", "ba", "sa", "return")])
+        self.assertIsNone(self.state().get("sa"))
+        self.assertEqual(self.decide("P-03", "reject", "chỉ số nguyên"), 0)
+        self.assertEqual(self.state()["stage"], "done")
+
+    def test_reviewer_sends_a_design_fault_to_the_gate(self):
+        self.script = {"ba": [ba()], "sa": [SA, sa("P-04 fixed", change="x")], "dev": [tool("write_file", path="calc.py", content=GOOD), "x", tool("write_file", path="b.py", content="x = 1\n"), "x"],
+                       "rev": [review("blocking", origin="design"), review("nit")], "pm": [plan(), plan(task(1), task(2, "b.py"))]}
+        self.new()
+        self.assertEqual(self.pending(), [("P-04", "sa", "reviewer", "return")])
+        self.assertFalse((self.dir / "create.json").exists())
+        self.assertEqual(self.decide("P-04", "accept"), 0)
+        self.assertEqual(self.state()["stage"], "done")
+
+    def test_request_after_the_pull_request(self):
+        self.script = {"ba": [ba()], "sa": [SA], "dev": [tool("write_file", path="calc.py", content=GOOD), "x", tool("write_file", path="b.py", content="x = 1\n"), "x"],
+                       "rev": [review("nit"), review("nit")], "pm": [plan(), plan(task(1), task(2, "b.py"))]}
+        self.new()
+        self.assertEqual(self.cli("request", "sub", "delivery", "Thêm file b"), 0)
+        self.assertIn("T-02", (self.dir / "edit.txt").read_text(), "the same PR is updated")
+        self.assertEqual(self.state()["stage"], "done")
+
+    def test_plan_keeps_finished_tasks(self):
+        self.script = {"ba": [ba()], "sa": [SA], "dev": [tool("write_file", path="calc.py", content=GOOD), "x", tool("write_file", path="b.py", content="x = 1\n"), "x"],
+                       "rev": [review("nit"), review("nit")], "pm": [plan(), plan(task(2, "b.py")), plan(task(1), task(2, "b.py"))]}
+        self.new()
+        self.assertEqual(self.cli("request", "sub", "delivery", "Thêm file b"), 0)
+        self.assertFalse(any(self.script.values()))
+        self.assertIn("Không được bỏ task đã xong T-01", json.dumps(self.seen, ensure_ascii=False))
 
     def test_unresolved_review_gives_draft(self):
         edit = lambda i: [tool("write_file", path="calc.py", content=GOOD + f"# {i}\n"), "x"]
@@ -307,13 +437,19 @@ checks = [{json.dumps(CHECK)}]
         self.sh("git", "add", ".")
         self.sh("git", "commit", "-qm", "baton")
         self.sh("git", "push", "-q", "origin", "HEAD:main")
-        for i, action in enumerate(("new", "continue", "continue", "continue")):
+        for i, action in enumerate(("new", "continue", "continue")):
             state, clone = self.dir / f"state{i}", self.dir / f"clone{i}"
             if i == 0:
                 self.sh("git", "init", "-q", "-b", "baton-state", str(state), cwd=self.dir)
                 self.sh("git", "remote", "add", "origin", str(self.dir / "tool.git"), cwd=state)
             else:
                 self.sh("git", "clone", "-q", "-b", "baton-state", str(self.dir / "tool.git"), str(state), cwd=self.dir)
+                inbox = state / "runs/sub/inbox"  # what the web page writes through GitHub
+                inbox.mkdir(parents=True)
+                (inbox / f"{i}.json").write_text(json.dumps({"ticket": f"P-0{i + 1}", "decision": "accept", "by": "me"}))
+                (inbox / "9.json").write_text('{"ticket": "P-99", "decision": "accept"}')
+                for a in (["add", "."], ["commit", "-qm", "d"], ["push", "-q", "origin", "HEAD:baton-state"]):
+                    self.sh("git", "-c", "user.name=t", "-c", "user.email=t@t", *a, cwd=state)
             self.sh("git", "clone", "-q", str(self.dir / "remote.git"), str(clone), cwd=self.dir)
             env = {**os.environ, "PYTHONPATH": str(ROOT), "BATON_STATE_DIR": str(state), "BATON_RUNS": str(self.dir / f"runs{i}"),
                    "BATON_REPO": str(clone), "BATON_ACTION": action, "BATON_SLUG": "sub", "BATON_PAUSE": "true",
@@ -322,7 +458,8 @@ checks = [{json.dumps(CHECK)}]
             self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
             self.assertNotIn("Không lưu được", p.stderr)
         summary = json.loads(self.sh("git", "show", "baton-state:runs/sub/summary.json", cwd=self.dir / "tool.git"))
-        self.assertEqual((summary["stage"], summary["pr"]["number"]), ("done", 7))
+        self.assertEqual((summary["stage"], summary["pr"]["number"], summary["pending"]), ("done", 7, 0))
+        self.assertNotIn("inbox", self.sh("git", "ls-tree", "-r", "--name-only", "baton-state", cwd=self.dir / "tool.git"))
         self.assertTrue((self.dir / "create.json").exists())
 
     def test_checks_run_in_container(self):

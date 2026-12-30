@@ -50,8 +50,8 @@ on:
     inputs:
       action: { type: choice, options: [new, continue], required: true }
       slug: { type: string, required: true }
-      text: { description: "Ý tưởng hoặc góp ý", type: string, default: "" }
-      pause: { description: "Dừng để duyệt sau BA, SA và chia task", type: boolean, default: true }
+      text: { description: "Ý tưởng", type: string, default: "" }
+      pause: { description: "Mọi phiếu chờ duyệt ở cổng; tắt thì tự nhận phiếu bàn giao không có gì chặn", type: boolean, default: true }
 permissions:
   contents: write
   pull-requests: write

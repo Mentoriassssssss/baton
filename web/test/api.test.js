@@ -130,13 +130,14 @@ test('creates, renames and removes a project', async () => {
 test('a project shows its features and settings, without internal paths', async () => {
   Object.assign(gh, {
     '/repos/me/shop/contents/runs?ref=baton-state': [{ type: 'dir', name: 'xuat' }],
-    '/repos/me/shop/contents/runs/xuat/state.json?ref=baton-state': { stage: 'ba', waiting: 'ba', repo: '/secret', config: '/secret' },
+    '/repos/me/shop/contents/runs/xuat/inbox?ref=baton-state': [{ name: '17-P-02-accept.json' }, { name: 'x.json' }],
+    '/repos/me/shop/contents/runs/xuat/state.json?ref=baton-state': { stage: 'wait', tickets: [{ id: 'P-02', status: 'pending' }], repo: '/secret', config: '/secret' },
   });
   const plain = globalThis.fetch;
   globalThis.fetch = (url, o) => (String(url).endsWith('/contents/.baton/config.toml') ? new Response(configFile(SETUP, 'main')) : plain(url, o));
   const text = await (await projects.GET(request('projects?repo=me/shop', { cookie: me() }))).text();
   const data = JSON.parse(text);
-  assert.deepEqual([data.name, data.configured, data.features[0].slug, data.features[0].waiting], ['Cửa hàng', true, 'xuat', 'ba']);
+  assert.deepEqual([data.name, data.configured, data.features[0].slug, data.features[0].inbox], ['Cửa hàng', true, 'xuat', [{ ticket: 'P-02', decision: 'accept' }]]);
   assert.deepEqual(data.config, { base_url: SETUP.base_url, ba: 'm1', sa: 'm1', dev: 'm1', reviewer: 'm2', auditor: '', pm: '', container: 'node:22' });
   assert.ok(!text.includes('/secret'));
 });
@@ -154,12 +155,40 @@ test('starts and continues a feature', async () => {
   assert.equal(calls.length, 0);
   assert.equal(await post(good), 202);
   assert.deepEqual(calls.pop(), ['POST', `${at}/dispatches`, { ref: 'main', inputs: { action: 'new', slug: 'xuat', text: 'Xuất Excel', pause: 'true' } }]);
-  gh['/repos/me/shop/contents/runs/xuat/state.json?ref=baton-state'] = { stage: 'dev', waiting: '' };
+  gh['/repos/me/shop/contents/runs/xuat/state.json?ref=baton-state'] = { stage: 'dev' };
   assert.equal(await post(good), 409);
-  assert.equal(await post({ action: 'continue', slug: 'xuat', text: 'góp ý' }), 409);
   assert.equal(await post({ action: 'continue', slug: 'xuat' }), 202);
   gh[`${at}/runs?per_page=50`].workflow_runs = [{ display_title: 'new xuat', status: 'queued', html_url: 'u' }];
   assert.equal(await post({ action: 'continue', slug: 'xuat' }), 409);
+});
+
+test('a decision waits in the inbox and starts a run only when none is going on', async () => {
+  const at = '/repos/me/shop/actions/workflows/baton.yml';
+  const state = { stage: 'wait', tickets: [{ id: 'P-02', status: 'pending' }, { id: 'P-01', status: 'done' }] };
+  Object.assign(gh, { [`POST ${at}/dispatches`]: 204, '/user': { login: 'me' }, '/repos/me/shop/contents/runs/xuat/state.json?ref=baton-state': state });
+  const plain = globalThis.fetch;
+  globalThis.fetch = (url, o) => { const u = String(url).replace(/inbox\/\d+-/, 'inbox/N-'); return plain(u, o); };
+  for (const what of ['P-02-accept', 'P-02-back', 'new-request']) gh[`PUT /repos/me/shop/contents/runs/xuat/inbox/N-${what}.json`] = {};
+  const post = async (data) => (await features.POST(request('features?repo=me/shop', { cookie: me(), data: { action: 'decide', slug: 'xuat', ...data } }))).status;
+  assert.equal(await post({ ticket: 'P-01', decision: 'accept' }), 409);
+  assert.equal(await post({ ticket: '../x', decision: 'accept' }), 409);
+  assert.equal(await post({ ticket: 'P-02', decision: 'merge' }), 400);
+  assert.equal(await post({ ticket: 'P-02', decision: 'back', note: ' ' }), 400);
+  assert.equal(await post({ ticket: 'P-02', decision: 'forward', to: '../' }), 400);
+  assert.equal(await post({ decision: 'request', to: 'sa' }), 400);
+  assert.equal(calls.length, 0);
+  assert.equal(await post({ ticket: 'P-02', decision: 'accept' }), 202);
+  assert.deepEqual(calls.map((c) => c[0]), ['PUT', 'POST']);
+  assert.equal(calls[0][2].branch, 'baton-state');
+  assert.deepEqual(JSON.parse(Buffer.from(calls[0][2].content, 'base64')), { ticket: 'P-02', decision: 'accept', to: '', note: '', by: 'me' });
+  assert.deepEqual(calls[1][2].inputs, { text: '', pause: 'true', action: 'continue', slug: 'xuat' });
+  calls.length = 0;
+  gh[`${at}/runs?per_page=50`].workflow_runs = [{ display_title: 'continue xuat', status: 'in_progress', html_url: 'u' }];
+  assert.equal(await post({ ticket: 'P-02', decision: 'back', note: 'x' }), 202);
+  assert.equal(await post({ decision: 'request', to: 'delivery', note: 'thêm' }), 202);
+  assert.deepEqual(calls.map((c) => c[0]), ['PUT', 'PUT']);
+  gh['/repos/me/shop/contents/runs/xuat/inbox?ref=baton-state'] = [{ name: '1-P-02-back.json' }];
+  assert.equal(await post({ ticket: 'P-02', decision: 'accept' }), 409);
 });
 
 test('opens one setup pull request', async () => {

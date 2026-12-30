@@ -5,6 +5,7 @@ import shutil
 import sys
 from pathlib import Path
 
+from . import gates
 from .core import FlowError
 from .repo import git
 
@@ -18,7 +19,7 @@ def state_dir():
 def summary(run):
     tasks = (run.get("plan") or {}).get("tasks", [])
     return {"slug": run["slug"], "title": (run.get("ba") or {}).get("title") or run["idea"][:80],
-            "stage": run["stage"], "waiting": run["waiting"],
+            "stage": run["stage"], "pending": len(gates.tickets(run, "pending")),
             "error": run.get("error", "")[:300], "tasks_done": sum(s["status"] == "done" for s in run.get("task_state", {}).values()), "tasks": len(tasks),
             "ready": run.get("ready"), "pr": run.get("pr"), "tokens": run.get("tokens", 0)}
 
@@ -54,3 +55,27 @@ def restore(slug, runs):
         for name in FILES:
             if (source / name).exists():
                 shutil.copyfile(source / name, target / name)
+
+
+def collect(run):
+    """Applies the decisions that the web page left in the inbox. Returns how many. The next checkpoint removes the files."""
+    if not os.environ.get("BATON_STATE_DIR"):
+        return 0
+    try:
+        git(state_dir(), "pull", "-q", "--rebase", "origin", "baton-state")
+    except FlowError as e:
+        print(f"  Chưa đọc được quyết định mới: {e}", file=sys.stderr)
+    applied = 0
+    for file in sorted((state_dir() / "runs" / run["slug"] / "inbox").glob("*.json")):
+        try:
+            decision = json.loads(file.read_text(encoding="utf-8"))
+            gates.decide(run, decision)
+            applied += 1
+            print(f"  ✉ {decision.get('ticket') or 'yêu cầu mới'}: {decision['decision']}", flush=True)
+        except (FlowError, ValueError, AttributeError) as e:
+            print(f"  Bỏ qua một quyết định: {e}", file=sys.stderr)
+            run.save(notices=[*run.get("notices", []), str(e)[:300]][-5:])
+        file.unlink()
+    if applied:
+        run.checkpoint()
+    return applied

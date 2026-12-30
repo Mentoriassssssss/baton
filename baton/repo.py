@@ -86,7 +86,7 @@ class Toolbox:
 
     def __init__(self, cfg, tree, write=False):
         self.cfg, self.tree, self.write = cfg, Path(tree).resolve(), write
-        self.changed = set()
+        self.changed, self.problem = set(), None
         s = {"type": "string"}
         spec = {
             "list_files": ("Liệt kê file trong repo. pattern là glob, ví dụ src/**/*.py", {"pattern": s}, []),
@@ -99,6 +99,12 @@ class Toolbox:
                 "replace_in_file": ("Thay đúng một đoạn. old phải xuất hiện đúng một lần, không kèm số dòng.",
                                     {"path": s, "old": s, "new": s}, ["path", "old", "new"]),
                 "delete_file": ("Xóa một file.", {"path": s}, ["path"]),
+                "report_problem": ("Dừng task và gửi phiếu cho người dùng khi thiết kế hoặc yêu cầu sai khiến task không làm đúng được. "
+                                   "Không dùng cho lỗi mà bạn tự sửa được.",
+                                   {"title": s, "reason": s, "evidence": {**s, "description": "file, dòng, lệnh đã chạy và kết quả, để người khác kiểm lại được"},
+                                    "suspect": {**s, "enum": ["sa", "ba"], "description": "gốc lỗi: sa là thiết kế, ba là yêu cầu"},
+                                    "refs": {"type": "array", "items": s, "description": "id yêu cầu liên quan"},
+                                    "same_as": {**s, "description": "id phiếu đang chờ có cùng nguyên nhân, nếu có"}}, ["title", "reason", "evidence", "suspect"]),
                 "run_checks": ("Chạy các lệnh kiểm tra đã cấu hình của dự án.", {}, []),
             }
         self.schemas = [{"type": "function", "function": {"name": n, "description": d, "parameters": {
@@ -173,6 +179,12 @@ class Toolbox:
         full.unlink()
         self.changed.add(rel)
         return f"Đã xóa {rel}"
+
+    def _report_problem(self, title, reason, evidence, suspect, refs=(), same_as=""):
+        if suspect not in ("sa", "ba") or not all(str(x).strip() for x in (title, reason, evidence)):
+            raise FlowError("cần title, reason, evidence và suspect là sa hoặc ba")
+        self.problem = {"title": title, "reason": reason, "evidence": evidence, "suspect": suspect, "refs": [str(x) for x in refs], "same_as": same_as}
+        return "Đã ghi nhận. Dừng task tại đây."
 
     def _run_checks(self):
         results = run_checks(self.cfg, self.tree)

@@ -8,6 +8,11 @@ Tìm lý do để **không** merge. Bạn không viết đoạn mã này và kh�
 4. Xem test có thật sự bắt được lỗi không, có test nào bị xóa hay nới lỏng không.
 5. Xem có thay đổi ngoài phạm vi task không.
 
+**Gốc lỗi (`origin`)**
+- `code`: thiết kế đúng, dev làm sai hoặc thiếu. Phần lớn lỗi thuộc loại này.
+- `design`: dev làm đúng thiết kế nhưng thiết kế cho kết quả sai. `requirement`: thiết kế và code đúng theo yêu cầu, nhưng chính yêu cầu sai hoặc mâu thuẫn.
+- Lỗi chặn có gốc `design` hoặc `requirement` sẽ thành phiếu cho người dùng quyết, nên `detail` phải đủ bằng chứng.
+
 **Mức độ**
 - `blocking`: sai yêu cầu, hỏng dữ liệu, lỗ hổng bảo mật, làm vỡ chức năng đang chạy.
 - `important`: nên sửa trước khi merge nhưng không gây hỏng ngay.

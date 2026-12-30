@@ -21,30 +21,36 @@ Từ mô tả ý tưởng của một feature, hệ thống dùng AI theo từng
 
 ```mermaid
 flowchart TD
-    A[Ý tưởng] --> B[BA: rules, yêu cầu, user stories]
-    B --> BX[Người soát tìm điểm mù]
-    BX -- AI tự sửa được --> B
-    BX --> H1{Bạn trả lời câu hỏi, duyệt}
-    H1 -- Trả lời, góp ý --> B
-    H1 -- Đồng ý --> C[SA: thiết kế]
-    C --> CX[Người soát tìm điểm mù]
-    CX -- AI tự sửa được --> C
-    CX --> H2{Bạn duyệt}
-    H2 -- Góp ý --> C
-    H2 -- Đồng ý --> L[PM: chia task, phụ thuộc]
-    L --> H3{Bạn duyệt}
-    H3 -- Góp ý --> L
-    H3 -- Đồng ý --> D[Dev: task độc lập chạy song song, task phụ thuộc thì đợi]
-    D --> R[Reviewer]
-    R -- Còn vấn đề, còn vòng sửa --> F[Dev sửa, push]
-    F --> R
-    R -- Đạt --> PR1[PR sẵn sàng]
-    R -- Hết vòng, chưa đạt --> PR2[PR nháp]
-    PR1 --> M[Bạn review và merge]
-    PR2 --> M
+    A[Ý tưởng của bạn] --> B[BA viết, người soát kiểm tra]
+    B --> G2{{Cổng SA: bạn duyệt}}
+    G2 --> C[SA thiết kế, người soát kiểm tra]
+    C --> G3{{Cổng Delivery: bạn duyệt}}
+    G3 --> L[PM chia task] --> D[Dev chạy task] --> R[Reviewer] --> PR[PR] --> M[Bạn merge]
+    R -- code sai --> D
+    D -. không làm được, kèm bằng chứng .-> G2
+    R -. lỗi từ thiết kế hoặc yêu cầu .-> G2
+    C -. yêu cầu sai .-> G1{{Cổng BA: bạn duyệt}}
+    G2 -. bạn chuyển tiếp .-> G1
+    G1 --> B
 ```
 
-Tắt chế độ duyệt (`--pause`, hoặc ô chọn trên web) thì flow chỉ dừng khi còn câu hỏi chặn hoặc vấn đề chặn mà AI không tự sửa được.
+### Cổng và phiếu
+- Việc chỉ vào BA, SA hoặc Delivery qua một **phiếu** đã được bạn nhận, dù phiếu tới từ bước trước hay từ bước sau trả ngược. Yêu cầu do chính bạn viết (kể cả ý tưởng) được nhận ngay.
+- Phiếu ghi: ai gửi, lý do, bằng chứng, yêu cầu và task liên quan, nơi nghi là gốc lỗi.
+
+| Bạn chọn | Kết quả |
+|---|---|
+| Nhận | Bộ phận đó bắt đầu làm |
+| Chuyển tiếp | Phiếu sang cổng BA hoặc SA khác, và lại chờ bạn ở đó |
+| Trả lại nơi gửi | Nơi gửi làm lại hoặc bổ sung bằng chứng, theo ghi chú của bạn |
+| Bác (chỉ phiếu trả ngược) | Giữ nguyên như cũ, nơi gửi phải làm tiếp theo ghi chú |
+
+- Vòng Người soát ↔ BA/SA và Reviewer ↔ Dev nằm bên trong bộ phận, không qua cổng.
+- Task vướng chỉ giữ nó và các task đợi nó; task khác vẫn chạy. Vướng cùng nguyên nhân thì dùng chung phiếu nếu dev nhận ra.
+- Khi bạn đã nhận phiếu, task đang chạy làm nốt, task mới chờ bản thiết kế mới qua cổng Delivery.
+- BA hoặc SA có bản mới thì phiếu bàn giao cũ bị thay thế, và Delivery không chạy theo bản bạn chưa duyệt.
+- Kế hoạch mới giữ nguyên task đã xong; chỉ task bị ảnh hưởng làm lại.
+- `--auto` (ô chọn trên web): tự nhận phiếu **bàn giao** không còn gì chặn. Phiếu trả ngược luôn chờ bạn.
 
 ## 3. Vai trò
 
@@ -67,7 +73,8 @@ Commit, push và tạo PR do code của hệ thống thực hiện, không phả
 3. **Không đoán ngầm.** Điều không có trong ý tưởng phải ghi là giả định. Câu hỏi bạn không trả lời được ghi là "chưa ai xác nhận", khác với câu bạn đã quyết định, và hiện lại trong PR.
 4. **Người viết không tự chấm.** Người soát và reviewer là lượt gọi độc lập, nên dùng model khác với người viết. Hết câu hỏi không có nghĩa là tài liệu đã đủ, nên người soát phải ghi đã xem gì ở từng mục bắt buộc.
 5. **Tách skill khỏi định dạng.** Skill dạy cách làm. Định dạng kết quả nằm trong code, nên thay skill không làm hỏng flow.
-6. **Dừng được, chạy tiếp được.** Trạng thái được lưu sau mỗi bước và mỗi task.
+6. **Người quyết ở cổng.** Agent không tự đẩy việc cho bộ phận khác; bạn là người xác định lỗi thuộc về ai.
+7. **Dừng được, chạy tiếp được.** Trạng thái được lưu sau mỗi bước và mỗi task.
 
 ## 5. Kiến trúc
 
@@ -77,6 +84,7 @@ baton/
 ├── flow.example.toml      cấu hình mẫu
 ├── baton/
 │   ├── cli.py             lệnh new, continue, status; điều phối các bước
+│   ├── gates.py           cổng, phiếu, câu hỏi, quyết định của bạn
 │   ├── core.py            cấu hình, trạng thái, nạp skill, gọi gateway
 │   ├── stages.py          BA, soát, SA, PM, Dev, Reviewer, PR và định dạng kết quả
 │   └── repo.py            git, lệnh kiểm tra, công cụ file cho agent
@@ -108,6 +116,7 @@ flowchart LR
 - **Phân quyền:** mọi lệnh gọi GitHub dùng token của chính người đó, và cần quyền ghi vào repo.
 - `.github/workflows/run.yml`: workflow dùng chung mà repo của người dùng gọi tới.
 - Trong repo của người dùng: `.baton/config.toml`, `.github/workflows/baton.yml`, và skill riêng nếu có ở `.baton/skills/<vai trò>/`.
+- Quyết định của bạn trên web được ghi vào `runs/<slug>/inbox/` ở nhánh `baton-state`. Lượt chạy đang có sẽ đọc sau mỗi task; không có lượt nào thì web tạo lượt mới.
 - `baton/sync.py`, `action.py`: lưu và khôi phục trạng thái, để mỗi lượt chạy trên một máy mới vẫn tiếp tục được.
 
 ### Dữ liệu của mỗi feature
@@ -116,7 +125,7 @@ Lưu ở `~/.baton/<slug>/`:
 
 | Mục | Nội dung |
 |---|---|
-| `state.json` | Bước hiện tại, kết quả BA/SA/PM/review, câu hỏi và câu trả lời, kết quả soát, trạng thái từng task, số token, thông tin PR |
+| `state.json` | Bước hiện tại, kết quả BA/SA/PM/review, phiếu, câu hỏi và câu trả lời, kết quả soát, trạng thái từng task, số token, thông tin PR |
 | `log.jsonl` | Từng lượt gọi: vai trò, model, token, mã băm của prompt hệ thống (gồm skill) |
 | `worktree/` | Bản làm việc riêng trên nhánh `feature/<slug>`, tách khỏi thư mục bạn đang code |
 | `tasks/<task>/` | Bản làm việc tạm của task chạy song song, xóa khi task gộp xong |
@@ -148,16 +157,18 @@ docs/features/<slug>/04-plan.md
 - Điểm AI tự sửa được: trả về cho tác giả, sau đó soát lại, tối đa `audit_rounds` vòng.
 - Điểm cần người quyết định: thành câu hỏi có lựa chọn. Câu hỏi có ID cố định `Q-nn` trong cả feature nên không bị hỏi lại.
 - Bạn trả lời thì tác giả viết lại tài liệu, rồi người soát kiểm tra câu trả lời đã được áp dụng chưa.
-- Câu hỏi chặn, hoặc vấn đề chặn mà tác giả không sửa xong, luôn dừng flow.
+- Câu hỏi và vấn đề còn mở hiện trên phiếu bàn giao. Có mục chặn thì phiếu luôn chờ bạn, kể cả khi bật `--auto`.
 
 ### 6.4 SA, chia task và chạy task
 - **SA** thiết kế; code kiểm tra mọi yêu cầu có thành phần thực hiện.
+- SA thấy gốc lỗi ở yêu cầu thì trả ngược về cổng BA kèm bằng chứng, không tự đổi yêu cầu.
 - **PM** chia task. Code kiểm tra: mọi yêu cầu có task; `depends_on` không tạo vòng; hai task cùng sửa một file thì phải có thứ tự trước sau.
 - Trước khi chạy: chạy `setup` một lần, rồi chạy `checks` để ghi nhận lỗi có sẵn.
 - Task chạy khi mọi task nó đợi đã xong, tối đa `parallel` task cùng lúc. Task chạy song song có worktree riêng (và chạy `setup` riêng), xong thì gộp vào nhánh feature.
 - Hai task vẫn đụng nhau ngoài kế hoạch: task gộp sau được làm lại trên bản mới, tối đa 2 lần.
 - Với từng task: viết code và test → chạy `checks` → nếu lỗi thì sửa, tối đa `fix_attempts` lần → một commit.
 - Một task lỗi thì task đang chạy khác vẫn làm nốt, không mở task mới, rồi flow dừng. `continue` chỉ làm lại phần chưa xong.
+- Dev không làm đúng được theo thiết kế thì gọi `report_problem`: bỏ phần dở dang, gửi phiếu tới cổng SA.
 - Push nhánh sau mỗi task, để máy khác tiếp tục được.
 
 ### 6.5 Reviewer
@@ -167,9 +178,11 @@ docs/features/<slug>/04-plan.md
   1. Không có nhận xét `blocking`.
   2. Mọi yêu cầu là `met`.
   3. Mọi lệnh `checks` thành công.
-- Chưa đạt thì trả về cho dev, tối đa `review_rounds` vòng sửa.
+- Lỗi chặn có gốc ở thiết kế hoặc yêu cầu thành phiếu ở cổng SA, dev không vá thay.
+- Lỗi code chưa đạt thì trả về cho dev, tối đa `review_rounds` vòng sửa.
 
 ### 6.6 PR
+- Yêu cầu mới sau khi có PR sẽ cập nhật chính PR đó.
 - Đạt thì tạo PR thường, chưa đạt thì tạo PR nháp.
 - Nội dung PR: tóm tắt, bảng yêu cầu và bằng chứng, kết quả kiểm tra, danh sách task, và những điều chưa ai xác nhận.
 - Nhận xét được gắn vào đúng dòng code. Nhận xét không khớp dòng nào trong diff thì nằm ở phần tổng.
@@ -209,14 +222,17 @@ docs/features/<slug>/04-plan.md
 ## 8. Lệnh sử dụng
 
 ```
-python -m baton new "ý tưởng" --repo <đường-dẫn> --slug <tên> --pause
-python -m baton new --idea-file y-tuong.md --repo <đường-dẫn>
-python -m baton continue <slug>
-python -m baton continue <slug> --note "Q-01: câu trả lời"
+python -m baton new "ý tưởng" --repo <đường-dẫn> --slug <tên>        # thêm --auto để tự nhận phiếu bàn giao
+python -m baton decide <slug> P-02 accept
+python -m baton decide <slug> P-02 back --note "Q-01: câu trả lời"
+python -m baton decide <slug> P-04 forward --to ba --note "gốc lỗi ở yêu cầu"
+python -m baton decide <slug> P-04 reject --note "lý do"
+python -m baton request <slug> delivery "thêm cột tổng"
+python -m baton continue <slug>                                        # chạy tiếp sau lỗi
 python -m baton status
 ```
 
-`--note` chỉ dùng được khi hệ thống đang chờ bạn. Mỗi dòng dạng `Q-01: ...` trả lời một câu hỏi, phần còn lại là góp ý.
+Trong `--note`, dòng dạng `Q-01: ...` trả lời một câu hỏi, phần còn lại là góp ý.
 
 ## 9. Công cụ của agent
 
@@ -225,6 +241,7 @@ python -m baton status
 | `list_files`, `read_file`, `search` | Có | Có |
 | `write_file`, `replace_in_file`, `delete_file` | Không | Có |
 | `run_checks` | Không | Có |
+| `report_problem` | Không | Có |
 
 Agent không có công cụ chạy lệnh tùy ý.
 
@@ -256,20 +273,22 @@ Agent không có công cụ chạy lệnh tùy ý.
 
 ## 12. Tình trạng và giới hạn hiện tại
 
-**Đã kiểm chứng:** 15 test cho engine và 10 test cho API web đạt trên Linux, dùng git thật, còn gateway và GitHub là giả. Giao diện đã bấm thử bằng dữ liệu mẫu.
+**Đã kiểm chứng:** 22 test cho engine và 11 test cho API web đạt trên Linux, dùng git thật, còn gateway và GitHub là giả. Giao diện đã bấm thử bằng dữ liệu mẫu.
 
 **Chưa kiểm chứng:** model thật, GitHub Actions thật, Vercel thật, Docker, Windows.
 
 **Giới hạn đã biết**
 - Chỉ hỗ trợ GitHub. Mỗi project nối với một repo.
 - Góp ý cho cả tài liệu, chưa Accept/Reject từng đoạn.
-- Thẻ task chỉ để xem, chưa kéo thả hay sửa tay; muốn đổi thì góp ý ở bước duyệt task.
+- Thẻ task chỉ để xem, chưa kéo thả hay sửa tay; muốn đổi thì gửi yêu cầu tới Delivery.
 - Soát điểm mù và chạy song song tốn thêm token và phút Actions. Giảm bằng `audit_rounds = 0`, `parallel = 1`.
 - Code gộp từ nhiều task song song chỉ được kiểm tra chung ở bước review, hoặc khi có task sau chạy tiếp.
 - Nếu `checks` đã lỗi sẵn trước feature, dev vẫn bị yêu cầu sửa và PR sẽ là nháp khi chưa hết lỗi. Nên làm sạch nhánh gốc trước.
 - Để trống `checks` thì không có gì chứng minh code chạy đúng.
 - Không tự cập nhật khi nhánh gốc có commit mới; xung đột do bạn xử lý trên PR.
-- Chưa xử lý nhận xét của bạn trên PR để dev sửa tiếp.
+- Chưa tự đọc nhận xét của bạn trên PR; hãy gửi yêu cầu tới Delivery trong Baton.
+- Hai task vướng cùng một lỗi đúng cùng lúc có thể thành hai phiếu.
+- Feature tạo bằng bản chưa có cổng không chạy tiếp được, phải tạo lại.
 - Chưa có khóa chống chạy hai lệnh cùng lúc cho một feature.
 - Chưa có lệnh dọn worktree sau khi merge.
 
@@ -280,8 +299,8 @@ Agent không có công cụ chạy lệnh tùy ý.
 - Dự án nằm trên GitHub; mỗi repo tự chọn gateway theo chuẩn OpenAI.
 
 **Lộ trình đề xuất**
-1. Chạy thử trên repo phụ với model thật, bật `--pause`, chỉnh skill theo kết quả.
-2. Cho dev đọc nhận xét của bạn trên PR và sửa tiếp.
+1. Chạy thử trên repo phụ với model thật, chỉnh skill theo kết quả.
+2. Tự chuyển nhận xét của bạn trên PR thành phiếu ở cổng.
 3. Nếu đưa vào ý tưởng lớn: thêm bước PM cắt thành nhiều feature trước BA.
 
 ## Phụ lục A. Định dạng kết quả
@@ -295,8 +314,10 @@ Agent không có công cụ chạy lệnh tùy ý.
  "requirements": [{"id": "FR-01", "kind": "functional | nonfunctional", "text": "một điều kiểm chứng được", "rules": ["R-01"]}],
  "stories": [{"id": "US-01", "as_a": "...", "i_want": "...", "so_that": "...",
    "acceptance": ["Given ... When ... Then ..."], "covers": ["FR-01"]}],
- "questions": [{"question": "...", "why": "chọn sai thì hỏng gì", "options": ["...", "..."], "recommended": "một trong các options", "blocking": false}]}
-ID yêu cầu là FR-nn (chức năng) hoặc NFR-nn (phi chức năng).
+ "questions": [{"question": "...", "why": "chọn sai thì hỏng gì", "options": ["...", "..."], "recommended": "một trong các options", "blocking": false}],
+ "responses": [{"ticket": "P-03", "result": "fixed | declined", "note": "đã đổi gì, hoặc vì sao không"}]}
+ID yêu cầu là FR-nn (chức năng) hoặc NFR-nn (phi chức năng). Yêu cầu không đổi thì giữ nguyên id.
+responses có một dòng cho mỗi phiếu cần xử lý; không có phiếu thì để rỗng.
 ```
 
 ### Người soát
@@ -318,8 +339,12 @@ question, options, recommended chỉ cần khi owner = user. Mỗi mục cần s
  "components": [{"name": "...", "change": "...", "covers": ["FR-01"]}], "data_changes": ["..."],
  "api": [{"operation": "...", "request": "...", "response": "...", "errors": "..."}],
  "flow": "các bước xử lý chính", "risks": ["..."],
- "questions": [{"question": "...", "why": "...", "options": ["...", "..."], "recommended": "một trong các options", "blocking": false}]}
+ "questions": [{"question": "...", "why": "...", "options": ["...", "..."], "recommended": "một trong các options", "blocking": false}],
+ "responses": [{"ticket": "P-03", "result": "fixed | declined | returned", "note": "đã đổi gì, hoặc vì sao không"}],
+ "returns": [{"title": "...", "reason": "yêu cầu nào sai hoặc thiếu, vì sao không thiết kế được", "evidence": "trích tài liệu, file hoặc tình huống cụ thể", "refs": ["FR-01"]}]}
 Chưa chia task ở bước này. questions để rỗng khi không có gì cần người quyết định.
+responses có một dòng cho mỗi phiếu cần xử lý; không có phiếu thì để rỗng.
+returns chỉ dùng khi gốc vấn đề nằm ở yêu cầu và không tự xử lý được: phiếu sẽ quay về BA, các phần thiết kế còn lại khi đó để rỗng.
 ```
 
 ### PM
@@ -327,8 +352,10 @@ Chưa chia task ở bước này. questions để rỗng khi không có gì cầ
 ```
 {"summary": "...",
  "tasks": [{"id": "T-01", "title": "...", "description": "đủ để dev làm mà không phải đoán",
-   "files": ["đường/dẫn sẽ tạo hoặc sửa, gồm cả test"], "covers": ["FR-01"], "depends_on": ["T-00"], "done_when": ["điều kiện kiểm chứng được"]}]}
+   "files": ["đường/dẫn sẽ tạo hoặc sửa, gồm cả test"], "covers": ["FR-01"], "depends_on": ["T-00"], "done_when": ["điều kiện kiểm chứng được"]}],
+ "redo": ["id task đã xong nhưng phải làm lại vì thay đổi mới"]}
 Mỗi task là một commit chạy được và gồm cả test của nó. depends_on chỉ ghi task thật sự phải xong trước.
+Khi đã có kế hoạch trước: chép nguyên văn mọi task không bị ảnh hưởng, không bỏ task đã xong, task mới dùng id mới.
 ```
 
 ### Reviewer
@@ -337,8 +364,8 @@ Mỗi task là một commit chạy được và gồm cả test của nó. depen
 {"summary": "...",
  "coverage": [{"id": "FR-01", "status": "met | partial | missing", "evidence": "file và test chứng minh"}],
  "findings": [{"severity": "blocking | important | nit", "file": "đường/dẫn", "line": 12,
-   "title": "...", "detail": "tình huống cụ thể gây lỗi", "suggestion": "..."}]}
-line là số dòng trong bản MỚI của file.
+   "origin": "code | design | requirement", "title": "...", "detail": "tình huống cụ thể gây lỗi", "suggestion": "..."}]}
+line là số dòng trong bản MỚI của file. origin là nơi gây ra lỗi: code khi dev sửa được theo đúng thiết kế, design khi thiết kế sai, requirement khi yêu cầu sai.
 ```
 
 ## Phụ lục B. Skill của từng vai trò
@@ -364,6 +391,10 @@ Biến một ý tưởng ngắn thành yêu cầu mà SA thiết kế được v
 - Người dùng đã trả lời thì sửa **mọi** chỗ liên quan, không chỉ một dòng.
 - Chỉ đặt `blocking: true` khi chọn sai sẽ phải làm lại phần lớn, hoặc đụng tới tiền, quyền truy cập, dữ liệu cá nhân hay xóa dữ liệu. Còn lại chọn mặc định hợp lý và ghi vào `recommended`.
 - Không đưa giải pháp kỹ thuật vào yêu cầu.
+
+**Khi nhận phiếu trả ngược**
+- Kiểm lại bằng chứng với ý tưởng và quyết định của người dùng. Sửa đúng phần sai, giữ nguyên id và nội dung các yêu cầu khác.
+- Yêu cầu vốn đúng thì trả lời `declined` kèm lý do. Đừng nới yêu cầu chỉ để dễ làm.
 ````
 
 ### skills/auditor/SKILL.md
@@ -435,6 +466,12 @@ Thiết kế giải pháp nhỏ nhất đáp ứng đủ yêu cầu, theo kiến
 5. Nêu phương án khác cho các quyết định khó đảo ngược.
 
 Không chia task ở bước này, PM làm sau khi thiết kế được duyệt. Chỉ hỏi người dùng khi quyết định đó khó đảo ngược.
+
+**Khi nhận phiếu trả ngược**
+- Kiểm lại bằng chứng trong mã thật trước khi tin.
+- Lỗi ở thiết kế: sửa đúng phần liên quan, giữ nguyên phần còn lại.
+- Lỗi ở yêu cầu: dùng `returns` để trả về BA kèm bằng chứng, đừng tự đổi yêu cầu.
+- Phiếu không đúng: `declined`, và chỉ ra cách làm được theo thiết kế hiện tại.
 ````
 
 ### skills/pm/SKILL.md
@@ -452,6 +489,10 @@ Chia thiết kế thành task để nhiều dev làm cùng lúc mà không giẫ
 6. Hợp đồng dùng chung (kiểu dữ liệu, API, migration) làm trước, các phần dùng nó làm song song sau.
 
 Không tạo task cho deploy hay CI/CD, phần đó người khác phụ trách.
+
+**Khi đã có kế hoạch trước**
+- Chép nguyên văn task không bị ảnh hưởng, kể cả task đã xong.
+- Chỉ đưa vào `redo` task đã xong mà thay đổi mới làm nó sai. Việc phát sinh thì tạo task mới.
 ````
 
 ### skills/dev/SKILL.md
@@ -472,7 +513,10 @@ Làm đúng một task, theo thiết kế và quy ước của repo.
 - Nuốt lỗi, để TODO thay cho phần việc, hoặc trả dữ liệu giả.
 - Thêm thư viện mà thiết kế không nêu.
 
-Khi thiết kế sai so với mã thật, chọn cách nhỏ nhất vẫn đúng yêu cầu và nói rõ trong câu trả lời cuối.
+**Khi thiết kế không khớp với mã thật**
+- Lệch nhỏ, không đổi hành vi hay hợp đồng với phần khác: chọn cách nhỏ nhất vẫn đúng yêu cầu và nói rõ trong câu trả lời cuối.
+- Không thể làm đúng theo thiết kế hoặc yêu cầu: gọi `report_problem`, đừng làm chệch đi cho qua. Bằng chứng phải để người khác kiểm lại được: file, dòng, lệnh đã chạy và kết quả. `suspect` là nơi bạn cho là gốc lỗi, người dùng sẽ quyết định.
+
 Kết thúc bằng tóm tắt ngắn: đã đổi gì, còn thiếu gì.
 ````
 
@@ -488,6 +532,11 @@ Tìm lý do để **không** merge. Bạn không viết đoạn mã này và kh�
 3. Bảo mật: thiếu kiểm tra quyền, injection, lộ dữ liệu hay secret, đầu vào không kiểm tra.
 4. Xem test có thật sự bắt được lỗi không, có test nào bị xóa hay nới lỏng không.
 5. Xem có thay đổi ngoài phạm vi task không.
+
+**Gốc lỗi (`origin`)**
+- `code`: thiết kế đúng, dev làm sai hoặc thiếu. Phần lớn lỗi thuộc loại này.
+- `design`: dev làm đúng thiết kế nhưng thiết kế cho kết quả sai. `requirement`: thiết kế và code đúng theo yêu cầu, nhưng chính yêu cầu sai hoặc mâu thuẫn.
+- Lỗi chặn có gốc `design` hoặc `requirement` sẽ thành phiếu cho người dùng quyết, nên `detail` phải đủ bằng chứng.
 
 **Mức độ**
 - `blocking`: sai yêu cầu, hỏng dữ liệu, lỗ hổng bảo mật, làm vỡ chức năng đang chạy.

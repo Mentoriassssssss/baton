@@ -9,3 +9,9 @@ Thiết kế giải pháp nhỏ nhất đáp ứng đủ yêu cầu, theo kiến
 5. Nêu phương án khác cho các quyết định khó đảo ngược.
 
 Không chia task ở bước này, PM làm sau khi thiết kế được duyệt. Chỉ hỏi người dùng khi quyết định đó khó đảo ngược.
+
+**Khi nhận phiếu trả ngược**
+- Kiểm lại bằng chứng trong mã thật trước khi tin.
+- Lỗi ở thiết kế: sửa đúng phần liên quan, giữ nguyên phần còn lại.
+- Lỗi ở yêu cầu: dùng `returns` để trả về BA kèm bằng chứng, đừng tự đổi yêu cầu.
+- Phiếu không đúng: `declined`, và chỉ ra cách làm được theo thiết kế hiện tại.

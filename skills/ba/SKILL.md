@@ -14,3 +14,7 @@ Biến một ý tưởng ngắn thành yêu cầu mà SA thiết kế được v
 - Người dùng đã trả lời thì sửa **mọi** chỗ liên quan, không chỉ một dòng.
 - Chỉ đặt `blocking: true` khi chọn sai sẽ phải làm lại phần lớn, hoặc đụng tới tiền, quyền truy cập, dữ liệu cá nhân hay xóa dữ liệu. Còn lại chọn mặc định hợp lý và ghi vào `recommended`.
 - Không đưa giải pháp kỹ thuật vào yêu cầu.
+
+**Khi nhận phiếu trả ngược**
+- Kiểm lại bằng chứng với ý tưởng và quyết định của người dùng. Sửa đúng phần sai, giữ nguyên id và nội dung các yêu cầu khác.
+- Yêu cầu vốn đúng thì trả lời `declined` kèm lý do. Đừng nới yêu cầu chỉ để dễ làm.
