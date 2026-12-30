@@ -43,10 +43,10 @@ REVIEW_CONTRACT = """{"summary": "...",
 line là số dòng trong bản MỚI của file."""
 
 AREAS = {
-    "ba": ["Thuật ngữ chưa định nghĩa", "Đường lỗi và trạng thái rỗng", "Có vào thì có ra (khóa/mở, tạo/hủy, hết hạn/gia hạn)",
-           "Quyền và dữ liệu nhạy cảm", "Con số và giới hạn", "Mâu thuẫn hoặc trùng lặp", "Khớp với ý tưởng và câu trả lời"],
-    "sa": ["Yêu cầu nào chưa có chỗ thực hiện", "API, dữ liệu vào ra và lỗi", "Dữ liệu cũ và chạy đồng thời",
-           "Quyền và nhật ký", "Mâu thuẫn hoặc trùng lặp", "Khớp với tài liệu BA và câu trả lời"],
+    "ba": ["Mục tiêu và phạm vi", "Người dùng, luồng và trạng thái", "Dữ liệu và quy tắc nghiệp vụ", "Ngoại lệ và sự cố",
+           "Quyền, bảo mật và riêng tư", "Yêu cầu phi chức năng", "Rõ ràng và kiểm chứng được", "Nhất quán giữa các phần", "Truy vết tới nguồn và quyết định"],
+    "sa": ["Đáp ứng đủ yêu cầu", "Khả thi với hệ thống hiện có", "Hợp đồng giữa các thành phần", "Dữ liệu và tính toàn vẹn", "Ngoại lệ, sự cố và đồng thời",
+           "Quyền, bảo mật và riêng tư", "Hiệu năng và vận hành", "Nhất quán giữa các phần", "Truy vết tới yêu cầu và quyết định"],
 }
 KINDS = {"blind_spot": "Điểm mù", "conflict": "Mâu thuẫn", "unclear": "Chưa rõ", "drift": "Lệch nguồn", "unapplied": "Chưa áp dụng câu trả lời"}
 
