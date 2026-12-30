@@ -8,7 +8,7 @@ import * as setup from '../api/setup.js';
 import { sessionCookie } from '../lib/server.js';
 import { configFile } from '../lib/setup.js';
 
-const SETUP = { base_url: 'https://ai.test/v1', ba: 'm1', sa: 'm1', dev: 'm1', reviewer: 'm2', container: 'node:22', setup: 'npm ci', checks: ['npm test -- --name "a\\b"'] };
+const SETUP = { base_url: 'https://ai.test/v1', ba: 'm1', sa: 'm1', dev: 'm1', reviewer: 'm2', auditor: '', pm: '', container: 'node:22', setup: 'npm ci', checks: ['npm test -- --name "a\\b"'] };
 const PROJECT = { sha: 'p1', content: Buffer.from(JSON.stringify({ name: 'Cửa hàng', created: '2026-12-28' })).toString('base64') };
 let gh, calls, tokens;
 
@@ -137,7 +137,7 @@ test('a project shows its features and settings, without internal paths', async 
   const text = await (await projects.GET(request('projects?repo=me/shop', { cookie: me() }))).text();
   const data = JSON.parse(text);
   assert.deepEqual([data.name, data.configured, data.features[0].slug, data.features[0].waiting], ['Cửa hàng', true, 'xuat', 'ba']);
-  assert.deepEqual(data.config, { base_url: SETUP.base_url, ba: 'm1', sa: 'm1', dev: 'm1', reviewer: 'm2', container: 'node:22' });
+  assert.deepEqual(data.config, { base_url: SETUP.base_url, ba: 'm1', sa: 'm1', dev: 'm1', reviewer: 'm2', auditor: '', pm: '', container: 'node:22' });
   assert.ok(!text.includes('/secret'));
 });
 

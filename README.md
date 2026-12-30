@@ -1,6 +1,6 @@
 # Baton
 
-Ý tưởng → BA (SRS, user stories) → SA (thiết kế, task) → Dev (code, test, commit, push) → Reviewer (review, trả về sửa, tạo PR) → **bạn review và merge**.
+Ý tưởng → BA (rules, yêu cầu) → soát điểm mù → SA (thiết kế) → soát → PM (chia task, phụ thuộc) → Dev (chạy song song phần độc lập) → Reviewer → PR → **bạn review và merge**.
 
 Tool không merge, không deploy, không đụng tới thư mục làm việc của bạn: mỗi feature chạy trong một git worktree riêng.
 
@@ -26,23 +26,25 @@ Chạy trong thư mục này:
 python -m baton new "Cho phép người dùng xuất báo cáo ra Excel" --repo D:\code\du-an --slug export-excel
 python -m baton new --idea-file y-tuong.md --repo D:\code\du-an --pause
 python -m baton continue export-excel
-python -m baton continue export-excel --note "Chỉ admin được xuất"
+python -m baton continue export-excel --note "Q-01: Chỉ admin được xuất"
 python -m baton status
 ```
 
-- Mặc định chạy thẳng tới PR, chỉ dừng khi BA có câu hỏi chặn. `--pause` dừng thêm sau BA và sau SA để bạn duyệt.
+- Mặc định chạy thẳng tới PR, chỉ dừng khi có câu hỏi hoặc vấn đề chặn. `--pause` dừng thêm sau BA, SA và sau khi chia task để bạn duyệt.
 - Lỗi giữa chừng (mạng, hết ngân sách token): chạy `continue`, tool làm tiếp từ bước dang dở.
 - Trạng thái, worktree và nhật ký nằm ở `~/.baton/<slug>/`.
 
 ## Gắn bộ skill của bạn
 
-Đặt file `.md` vào `skills/ba`, `skills/sa`, `skills/dev`, `skills/reviewer`. Mọi file `.md` trong thư mục của role được gửi cho role đó, `SKILL.md` đứng đầu.
+Đặt file `.md` vào `skills/<vai trò>` (`ba`, `auditor`, `sa`, `pm`, `dev`, `reviewer`). Mọi file `.md` trong thư mục của role được gửi cho role đó, `SKILL.md` đứng đầu.
 Định dạng kết quả nằm trong `baton/stages.py`, không nằm trong skill, nên thay skill không làm hỏng flow.
 
 ## Phần do code kiểm tra, không giao cho AI
 
-- Câu BA trích từ ý tưởng phải có nguyên văn; không có thì phải ghi là giả định.
-- Mọi yêu cầu phải có user story, có task và có dòng kết luận của reviewer.
+- Câu trích trong rule phải có nguyên văn; không có thì phải ghi là giả định.
+- Người soát phải kết luận từng mục bắt buộc; vấn đề chặn chưa xử lý thì không đi tiếp.
+- Task không phụ thuộc vòng tròn; hai task cùng sửa một file không chạy song song.
+- Mọi yêu cầu phải có user story, có phần thiết kế, có task và có dòng kết luận của reviewer.
 - Lệnh `checks` chạy sau mỗi task và trước khi review.
 - Còn lỗi chặn, yêu cầu chưa đạt hoặc checks lỗi: dev sửa thêm. Hết số vòng mà vẫn còn thì PR là **draft**.
 - Agent không đọc/ghi được `.git`, `.env`, file key hay ngoài repo; không sửa được `.github/`.

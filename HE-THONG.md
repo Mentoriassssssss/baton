@@ -1,14 +1,15 @@
 # Baton: tài liệu hệ thống
 
-Cập nhật: 28/12/2026. Tài liệu mô tả bản code hiện có trong `baton`. Phần chưa làm nằm riêng ở mục 12 và 13.
+Cập nhật: 30/12/2026. Tài liệu mô tả bản code hiện có trong `baton`. Phần chưa làm nằm riêng ở mục 12 và 13.
 
 ## 1. Mục tiêu
 
 Từ mô tả ý tưởng của một feature, hệ thống dùng AI theo từng vai trò để tạo ra một Pull Request đã được review, chờ con người quyết định.
 
 **Trong phạm vi**
-- Phân tích yêu cầu, viết SRS và user stories.
-- Thiết kế giải pháp và chia task.
+- Tách ý tưởng thành rules, yêu cầu, user stories; soát điểm mù và hỏi lại điều chưa rõ.
+- Thiết kế giải pháp.
+- Chia task, xác định task nào đợi task nào, chạy song song phần độc lập.
 - Viết code, viết test, commit và push lên nhánh riêng.
 - Review, trả về sửa, tạo PR kèm nhận xét trên dòng code.
 
@@ -20,19 +21,21 @@ Từ mô tả ý tưởng của một feature, hệ thống dùng AI theo từng
 
 ```mermaid
 flowchart TD
-    A[Ý tưởng] --> B[BA: SRS, user stories]
-    B --> Q{Có câu hỏi chặn<br/>hoặc bật --pause?}
-    Q -- Có --> H1[Bạn trả lời / góp ý]
-    H1 -- Có góp ý --> B
-    H1 -- Đồng ý --> C
-    Q -- Không --> C[SA: thiết kế, chia task]
-    C --> P{Bật --pause?}
-    P -- Có --> H2[Bạn duyệt thiết kế]
-    H2 -- Có góp ý --> C
-    H2 -- Đồng ý --> D
-    P -- Không --> D[Dev: code + test từng task]
-    D --> E[Push nhánh feature]
-    E --> R[Reviewer]
+    A[Ý tưởng] --> B[BA: rules, yêu cầu, user stories]
+    B --> BX[Người soát tìm điểm mù]
+    BX -- AI tự sửa được --> B
+    BX --> H1{Bạn trả lời câu hỏi, duyệt}
+    H1 -- Trả lời, góp ý --> B
+    H1 -- Đồng ý --> C[SA: thiết kế]
+    C --> CX[Người soát tìm điểm mù]
+    CX -- AI tự sửa được --> C
+    CX --> H2{Bạn duyệt}
+    H2 -- Góp ý --> C
+    H2 -- Đồng ý --> L[PM: chia task, phụ thuộc]
+    L --> H3{Bạn duyệt}
+    H3 -- Góp ý --> L
+    H3 -- Đồng ý --> D[Dev: task độc lập chạy song song, task phụ thuộc thì đợi]
+    D --> R[Reviewer]
     R -- Còn vấn đề, còn vòng sửa --> F[Dev sửa, push]
     F --> R
     R -- Đạt --> PR1[PR sẵn sàng]
@@ -41,12 +44,16 @@ flowchart TD
     PR2 --> M
 ```
 
+Tắt chế độ duyệt (`--pause`, hoặc ô chọn trên web) thì flow chỉ dừng khi còn câu hỏi chặn hoặc vấn đề chặn mà AI không tự sửa được.
+
 ## 3. Vai trò
 
 | Vai trò | Đầu vào | Đầu ra | Quyền với repo |
 |---|---|---|---|
-| BA | Ý tưởng, góp ý của bạn, repo | Yêu cầu, user stories, câu hỏi | Chỉ đọc |
-| SA | Kết quả BA, góp ý của bạn, repo | Thiết kế, danh sách task | Chỉ đọc |
+| BA | Ý tưởng, câu trả lời của bạn, repo | Rules, yêu cầu, user stories, câu hỏi | Chỉ đọc |
+| Người soát (`auditor`) | Nguồn và tài liệu BA hoặc SA | Điểm mù, mâu thuẫn, câu hỏi cho bạn | Chỉ đọc |
+| SA | Kết quả BA, câu trả lời của bạn, repo | Thiết kế, câu hỏi | Chỉ đọc |
+| PM (`pm`) | BA, thiết kế, repo | Task và phụ thuộc giữa các task | Chỉ đọc |
 | Dev | Một task, yêu cầu, thiết kế | Code và test | Đọc, ghi, chạy lệnh kiểm tra đã cấu hình |
 | Reviewer | Yêu cầu, thiết kế, diff, kết quả kiểm tra | Kết luận từng yêu cầu, danh sách nhận xét | Chỉ đọc |
 | Bạn | Tài liệu, PR | Trả lời, duyệt, merge | Toàn quyền |
@@ -56,9 +63,9 @@ Commit, push và tạo PR do code của hệ thống thực hiện, không phả
 ## 4. Nguyên tắc thiết kế
 
 1. **Code kiểm soát, AI đề xuất.** Code quyết định khi nào một bước đạt và khi nào được đi tiếp.
-2. **Truy vết được.** Ý tưởng → yêu cầu (`FR`/`NFR`) → user story (`US`) → task (`T`) → commit → kết luận review.
-3. **Không đoán ngầm.** Điều không có trong ý tưởng phải ghi là giả định và hiện lại trong PR.
-4. **Người viết không tự chấm.** Reviewer là một lượt gọi độc lập và nên dùng model khác dev.
+2. **Truy vết được.** Ý tưởng → rule (`R`) → yêu cầu (`FR`/`NFR`) → user story (`US`) → task (`T`) → commit → kết luận review.
+3. **Không đoán ngầm.** Điều không có trong ý tưởng phải ghi là giả định. Câu hỏi bạn không trả lời được ghi là "chưa ai xác nhận", khác với câu bạn đã quyết định, và hiện lại trong PR.
+4. **Người viết không tự chấm.** Người soát và reviewer là lượt gọi độc lập, nên dùng model khác với người viết. Hết câu hỏi không có nghĩa là tài liệu đã đủ, nên người soát phải ghi đã xem gì ở từng mục bắt buộc.
 5. **Tách skill khỏi định dạng.** Skill dạy cách làm. Định dạng kết quả nằm trong code, nên thay skill không làm hỏng flow.
 6. **Dừng được, chạy tiếp được.** Trạng thái được lưu sau mỗi bước và mỗi task.
 
@@ -71,10 +78,10 @@ baton/
 ├── baton/
 │   ├── cli.py             lệnh new, continue, status; điều phối các bước
 │   ├── core.py            cấu hình, trạng thái, nạp skill, gọi gateway
-│   ├── stages.py          BA, SA, Dev, Reviewer, PR và định dạng kết quả
+│   ├── stages.py          BA, soát, SA, PM, Dev, Reviewer, PR và định dạng kết quả
 │   └── repo.py            git, lệnh kiểm tra, công cụ file cho agent
 ├── skills/
-│   ├── ba/  sa/  dev/  reviewer/
+│   ├── ba/  auditor/  sa/  pm/  dev/  reviewer/
 └── tests/test_flow.py     test toàn luồng với gateway giả
 ```
 
@@ -109,9 +116,10 @@ Lưu ở `~/.baton/<slug>/`:
 
 | Mục | Nội dung |
 |---|---|
-| `state.json` | Bước hiện tại, kết quả BA/SA/review, task đã xong, số token, thông tin PR |
+| `state.json` | Bước hiện tại, kết quả BA/SA/PM/review, câu hỏi và câu trả lời, kết quả soát, trạng thái từng task, số token, thông tin PR |
 | `log.jsonl` | Từng lượt gọi: vai trò, model, token, mã băm của prompt hệ thống (gồm skill) |
 | `worktree/` | Bản làm việc riêng trên nhánh `feature/<slug>`, tách khỏi thư mục bạn đang code |
+| `tasks/<task>/` | Bản làm việc tạm của task chạy song song, xóa khi task gộp xong |
 
 Trong repo dự án, tài liệu được commit cùng nhánh:
 
@@ -119,6 +127,7 @@ Trong repo dự án, tài liệu được commit cùng nhánh:
 docs/features/<slug>/01-srs.md
 docs/features/<slug>/02-user-stories.md
 docs/features/<slug>/03-design.md
+docs/features/<slug>/04-plan.md
 ```
 
 ## 6. Chi tiết từng bước
@@ -128,23 +137,27 @@ docs/features/<slug>/03-design.md
 - Ghi lại commit gốc để tính diff về sau.
 
 ### 6.2 BA
-- Đọc repo, tạo yêu cầu, user stories và câu hỏi.
+- Đọc repo, tách ý tưởng thành rules, rồi viết yêu cầu, user stories và câu hỏi.
 - Code kiểm tra:
-  - ID không trùng, đúng dạng `FR-nn` hoặc `NFR-nn`.
-  - Câu trích dẫn phải có nguyên văn trong ý tưởng hoặc góp ý. Không có thì phải để trống và thành giả định.
-  - Mọi yêu cầu có user story; mọi user story có tiêu chí chấp nhận.
-  - Không quá `max_questions` câu hỏi.
-- Có câu hỏi `blocking` thì dừng chờ bạn. Bạn chạy tiếp mà không trả lời nghĩa là dùng phương án đề xuất.
+  - ID không trùng, đúng dạng `R-nn`, `FR-nn`, `NFR-nn`.
+  - Câu trích dẫn của rule phải có nguyên văn trong ý tưởng, góp ý hoặc câu trả lời của bạn. Không có thì để trống và thành giả định.
+  - Mọi rule được yêu cầu nào đó dùng; mọi yêu cầu dựa trên rule và có user story; mọi user story có tiêu chí chấp nhận.
 
-### 6.3 SA
-- Đọc code liên quan, tạo thiết kế và danh sách task theo thứ tự làm.
-- Code kiểm tra: mọi yêu cầu có task phủ, không nhắc ID không tồn tại, task có mô tả, không quá `max_tasks`.
+### 6.3 Soát điểm mù (sau BA và sau SA)
+- Người soát phải ghi kết luận cho từng mục bắt buộc (ví dụ "Có vào thì có ra", "Con số và giới hạn"). Thiếu mục nào thì code bắt làm lại.
+- Điểm AI tự sửa được: trả về cho tác giả, sau đó soát lại, tối đa `audit_rounds` vòng.
+- Điểm cần người quyết định: thành câu hỏi có lựa chọn. Câu hỏi có ID cố định `Q-nn` trong cả feature nên không bị hỏi lại.
+- Bạn trả lời thì tác giả viết lại tài liệu, rồi người soát kiểm tra câu trả lời đã được áp dụng chưa.
+- Câu hỏi chặn, hoặc vấn đề chặn mà tác giả không sửa xong, luôn dừng flow.
 
-### 6.4 Dev
-- Chạy `setup` một lần, rồi chạy `checks` để ghi nhận lỗi có sẵn từ trước.
-- Với từng task: viết code và test → chạy `checks` → nếu lỗi thì sửa, tối đa `fix_attempts` lần → commit.
-- Chỉ commit những file agent đã ghi bằng công cụ, nên file sinh ra ngoài ý muốn không lọt vào.
-- Nếu bị ngắt giữa task, lần chạy sau xóa phần dở dang trong worktree và làm lại task đó.
+### 6.4 SA, chia task và chạy task
+- **SA** thiết kế; code kiểm tra mọi yêu cầu có thành phần thực hiện.
+- **PM** chia task. Code kiểm tra: mọi yêu cầu có task; `depends_on` không tạo vòng; hai task cùng sửa một file thì phải có thứ tự trước sau.
+- Trước khi chạy: chạy `setup` một lần, rồi chạy `checks` để ghi nhận lỗi có sẵn.
+- Task chạy khi mọi task nó đợi đã xong, tối đa `parallel` task cùng lúc. Task chạy song song có worktree riêng (và chạy `setup` riêng), xong thì gộp vào nhánh feature.
+- Hai task vẫn đụng nhau ngoài kế hoạch: task gộp sau được làm lại trên bản mới, tối đa 2 lần.
+- Với từng task: viết code và test → chạy `checks` → nếu lỗi thì sửa, tối đa `fix_attempts` lần → một commit.
+- Một task lỗi thì task đang chạy khác vẫn làm nốt, không mở task mới, rồi flow dừng. `continue` chỉ làm lại phần chưa xong.
 - Push nhánh sau mỗi task, để máy khác tiếp tục được.
 
 ### 6.5 Reviewer
@@ -158,7 +171,7 @@ docs/features/<slug>/03-design.md
 
 ### 6.6 PR
 - Đạt thì tạo PR thường, chưa đạt thì tạo PR nháp.
-- Nội dung PR: tóm tắt, bảng yêu cầu và bằng chứng, kết quả kiểm tra, giả định cần bạn xác nhận.
+- Nội dung PR: tóm tắt, bảng yêu cầu và bằng chứng, kết quả kiểm tra, danh sách task, và những điều chưa ai xác nhận.
 - Nhận xét được gắn vào đúng dòng code. Nhận xét không khớp dòng nào trong diff thì nằm ở phần tổng.
 - Review gửi ở dạng `COMMENT`; hệ thống không approve và không merge.
 
@@ -170,6 +183,7 @@ docs/features/<slug>/03-design.md
 | | `api_key_env` | `AI_GATEWAY_KEY` | Tên biến môi trường chứa key |
 | | `retry_seconds` | 3 | Thời gian chờ gốc khi thử lại |
 | `models` | `ba`, `sa`, `dev`, `reviewer` | bắt buộc | Model cho từng vai trò |
+| | `auditor`, `pm` | theo `reviewer`, `sa` | Model riêng cho người soát và PM |
 | `project` | `base` | `main` | Nhánh gốc |
 | | `remote` | `origin` | Remote |
 | | `setup` | trống | Lệnh cài đặt, chạy một lần |
@@ -178,7 +192,9 @@ docs/features/<slug>/03-design.md
 | | `pass_env` | trống | Biến nhạy cảm mà test thật sự cần |
 | | `container` | trống | Image Docker chạy setup và checks; bắt buộc khi chạy từ web |
 | | `protected` | trống | Nơi agent không được sửa, thêm vào `.github/`, `.husky/`, `.gitlab-ci.yml`, `.baton/` |
-| `limits` | `max_questions` | 5 | Số câu hỏi tối đa của BA |
+| `limits` | `max_questions` | 5 | Số câu hỏi tối đa mỗi lượt |
+| | `audit_rounds` | 1 | Số vòng người soát trả về cho tác giả tự sửa |
+| | `parallel` | 3 | Số task độc lập chạy cùng lúc |
 | | `max_tasks` | 12 | Số task tối đa |
 | | `fix_attempts` | 3 | Số lần dev tự sửa khi kiểm tra lỗi |
 | | `review_rounds` | 2 | Số vòng sửa theo review |
@@ -196,15 +212,15 @@ docs/features/<slug>/03-design.md
 python -m baton new "ý tưởng" --repo <đường-dẫn> --slug <tên> --pause
 python -m baton new --idea-file y-tuong.md --repo <đường-dẫn>
 python -m baton continue <slug>
-python -m baton continue <slug> --note "góp ý hoặc câu trả lời"
+python -m baton continue <slug> --note "Q-01: câu trả lời"
 python -m baton status
 ```
 
-`--note` chỉ dùng được khi hệ thống đang chờ bạn sau BA hoặc SA.
+`--note` chỉ dùng được khi hệ thống đang chờ bạn. Mỗi dòng dạng `Q-01: ...` trả lời một câu hỏi, phần còn lại là góp ý.
 
 ## 9. Công cụ của agent
 
-| Công cụ | BA, SA, Reviewer | Dev |
+| Công cụ | BA, Người soát, SA, PM, Reviewer | Dev |
 |---|---|---|
 | `list_files`, `read_file`, `search` | Có | Có |
 | `write_file`, `replace_in_file`, `delete_file` | Không | Có |
@@ -240,13 +256,16 @@ Agent không có công cụ chạy lệnh tùy ý.
 
 ## 12. Tình trạng và giới hạn hiện tại
 
-**Đã kiểm chứng:** 9 test cho engine và 10 test cho API web đạt trên Linux, dùng git thật, còn gateway và GitHub là giả. Giao diện đã bấm thử bằng dữ liệu mẫu.
+**Đã kiểm chứng:** 15 test cho engine và 10 test cho API web đạt trên Linux, dùng git thật, còn gateway và GitHub là giả. Giao diện đã bấm thử bằng dữ liệu mẫu.
 
 **Chưa kiểm chứng:** model thật, GitHub Actions thật, Vercel thật, Docker, Windows.
 
 **Giới hạn đã biết**
 - Chỉ hỗ trợ GitHub. Mỗi project nối với một repo.
 - Góp ý cho cả tài liệu, chưa Accept/Reject từng đoạn.
+- Thẻ task chỉ để xem, chưa kéo thả hay sửa tay; muốn đổi thì góp ý ở bước duyệt task.
+- Soát điểm mù và chạy song song tốn thêm token và phút Actions. Giảm bằng `audit_rounds = 0`, `parallel = 1`.
+- Code gộp từ nhiều task song song chỉ được kiểm tra chung ở bước review, hoặc khi có task sau chạy tiếp.
 - Nếu `checks` đã lỗi sẵn trước feature, dev vẫn bị yêu cầu sửa và PR sẽ là nháp khi chưa hết lỗi. Nên làm sạch nhánh gốc trước.
 - Để trống `checks` thì không có gì chứng minh code chạy đúng.
 - Không tự cập nhật khi nhánh gốc có commit mới; xung đột do bạn xử lý trên PR.
@@ -272,24 +291,44 @@ Agent không có công cụ chạy lệnh tùy ý.
 ```
 {"title": "...", "summary": "...",
  "actors": ["..."], "in_scope": ["..."], "out_of_scope": ["..."],
- "requirements": [{"id": "FR-01", "kind": "functional | nonfunctional", "text": "một điều kiểm chứng được",
-   "quote": "trích nguyên văn từ ý tưởng; để rỗng nếu là giả định"}],
+ "rules": [{"id": "R-01", "text": "một quy tắc nghiệp vụ", "quote": "trích nguyên văn từ ý tưởng hoặc câu trả lời; để rỗng nếu là giả định"}],
+ "requirements": [{"id": "FR-01", "kind": "functional | nonfunctional", "text": "một điều kiểm chứng được", "rules": ["R-01"]}],
  "stories": [{"id": "US-01", "as_a": "...", "i_want": "...", "so_that": "...",
    "acceptance": ["Given ... When ... Then ..."], "covers": ["FR-01"]}],
- "questions": [{"id": "Q-01", "question": "...", "recommended": "phương án đề xuất", "blocking": false}]}
+ "questions": [{"question": "...", "why": "chọn sai thì hỏng gì", "options": ["...", "..."], "recommended": "một trong các options", "blocking": false}]}
 ID yêu cầu là FR-nn (chức năng) hoặc NFR-nn (phi chức năng).
+```
+
+### Người soát
+
+```
+{"summary": "...",
+ "checked": [{"area": "tên mục cần soát, chép đúng", "note": "đã xem gì, kết luận gì"}],
+ "findings": [{"kind": "blind_spot | conflict | unclear | drift | unapplied", "refs": ["FR-01"], "title": "...",
+   "detail": "tình huống cụ thể mà tài liệu chưa trả lời hoặc trả lời sai", "blocking": false,
+   "owner": "author | user", "question": "...", "options": ["...", "..."], "recommended": "một trong các options"}]}
+owner = author khi tác giả tự sửa được từ thông tin đã có; owner = user khi phải có người quyết định.
+question, options, recommended chỉ cần khi owner = user. Mỗi mục cần soát phải có đúng một dòng trong checked.
 ```
 
 ### SA
 
 ```
 {"overview": "...", "decisions": [{"title": "...", "reason": "...", "alternatives": "..."}],
- "components": [{"name": "...", "change": "..."}], "data_changes": ["..."],
+ "components": [{"name": "...", "change": "...", "covers": ["FR-01"]}], "data_changes": ["..."],
  "api": [{"operation": "...", "request": "...", "response": "...", "errors": "..."}],
  "flow": "các bước xử lý chính", "risks": ["..."],
+ "questions": [{"question": "...", "why": "...", "options": ["...", "..."], "recommended": "một trong các options", "blocking": false}]}
+Chưa chia task ở bước này. questions để rỗng khi không có gì cần người quyết định.
+```
+
+### PM
+
+```
+{"summary": "...",
  "tasks": [{"id": "T-01", "title": "...", "description": "đủ để dev làm mà không phải đoán",
-   "files": ["đường/dẫn"], "covers": ["FR-01"]}]}
-Task xếp theo thứ tự làm. Mỗi task là một commit chạy được và gồm cả test của nó.
+   "files": ["đường/dẫn sẽ tạo hoặc sửa, gồm cả test"], "covers": ["FR-01"], "depends_on": ["T-00"], "done_when": ["điều kiện kiểm chứng được"]}]}
+Mỗi task là một commit chạy được và gồm cả test của nó. depends_on chỉ ghi task thật sự phải xong trước.
 ```
 
 ### Reviewer
@@ -315,14 +354,47 @@ Biến một ý tưởng ngắn thành yêu cầu mà SA thiết kế được v
 
 1. Đọc phần repo liên quan để biết sản phẩm đang làm gì, dùng từ gì, đã có gì. Không viết lại thứ đã có.
 2. Xác định người dùng, mục tiêu, phạm vi. Ghi rõ điều **không** làm.
-3. Tách yêu cầu: mỗi yêu cầu một điều, kiểm chứng được bằng test. Tránh "nhanh", "thân thiện", "phù hợp".
-4. Mỗi user story có acceptance dạng Given/When/Then, gồm cả đường lỗi: dữ liệu sai, không có quyền, rỗng, trùng lặp, mất kết nối.
-5. Ghi nội dung chính xác của thông báo lỗi mà người dùng thấy.
+3. Tách `rules` trước: mỗi rule là một quy tắc nghiệp vụ, trích nguyên văn chỗ người dùng nói ra nó. Mỗi yêu cầu dựa trên ít nhất một rule.
+4. Tách yêu cầu: mỗi yêu cầu một điều, kiểm chứng được bằng test. Tránh "nhanh", "thân thiện", "phù hợp".
+5. Mỗi user story có acceptance dạng Given/When/Then, gồm cả đường lỗi: dữ liệu sai, không có quyền, rỗng, trùng lặp, mất kết nối.
+6. Ghi nội dung chính xác của thông báo lỗi mà người dùng thấy.
 
 **Giả định và câu hỏi**
-- Điều không có trong ý tưởng thì để `quote` rỗng.
+- Điều không có trong ý tưởng hay câu trả lời thì để `quote` của rule rỗng.
+- Người dùng đã trả lời thì sửa **mọi** chỗ liên quan, không chỉ một dòng.
 - Chỉ đặt `blocking: true` khi chọn sai sẽ phải làm lại phần lớn, hoặc đụng tới tiền, quyền truy cập, dữ liệu cá nhân hay xóa dữ liệu. Còn lại chọn mặc định hợp lý và ghi vào `recommended`.
 - Không đưa giải pháp kỹ thuật vào yêu cầu.
+````
+
+### skills/auditor/SKILL.md
+
+````markdown
+# Người soát
+
+Tìm điều mà tác giả **không thấy**. Bạn không viết tài liệu này, không cần bênh nó, và "trông đầy đủ" không phải là bằng chứng.
+
+1. Đọc nguồn trước, tự hình dung kết quả phải có gì, rồi mới đọc tài liệu và so.
+2. Đi qua từng mục phải soát, ghi trong `checked` đã xem gì. Không thấy vấn đề thì nói vì sao kết luận vậy.
+3. Với mỗi yêu cầu, hỏi:
+   - Từ nào hai người có thể hiểu khác nhau? Ví dụ "không hoạt động" có tính lần tự tải lại trang không.
+   - Đã khóa, hết hạn, hủy, lưu trữ thì ai mở lại, bằng cách nào?
+   - Có giới hạn thì người dùng được báo trước không, đang làm dở thì sao?
+   - Con số lấy từ đâu? Không có nguồn thì là giả định.
+   - Dữ liệu rỗng, trùng, sai, mất mạng, hai người làm cùng lúc thì sao?
+   - Ai được làm, ai không, có cần ghi nhật ký không?
+4. Tìm hai chỗ nói khác nhau, id hoặc rule trùng, và câu trả lời của người dùng chưa được đưa vào tài liệu.
+5. Với thiết kế: mỗi yêu cầu có API, dữ liệu và chỗ xử lý thật chưa; hai phần thiết kế có mâu thuẫn không.
+
+**Loại**
+- `blind_spot`: tình huống thật mà tài liệu không nói tới. `conflict`: hai chỗ mâu thuẫn. `unclear`: hiểu được nhiều cách.
+- `drift`: khác với nguồn. `unapplied`: người dùng đã quyết định mà tài liệu chưa theo.
+
+**Ai xử lý**
+- `author`: sửa được từ thông tin đã có, hoặc có mặc định hiển nhiên và dễ đổi.
+- `user`: phải có người quyết định. Viết câu hỏi mà người không rành nghiệp vụ cũng hiểu, 2 tới 4 lựa chọn cụ thể.
+- `blocking` chỉ khi chọn sai sẽ phải làm lại phần lớn, hoặc đụng tới tiền, quyền truy cập, dữ liệu cá nhân hay xóa dữ liệu.
+
+Mỗi phát hiện nêu một tình huống cụ thể. Không nêu được tình huống thì bỏ. Không có gì thì để danh sách rỗng, đừng bịa cho đủ.
 ````
 
 ### skills/sa/SKILL.md
@@ -338,10 +410,24 @@ Thiết kế giải pháp nhỏ nhất đáp ứng đủ yêu cầu, theo kiến
 4. Xét: phân quyền, kiểm tra đầu vào, dữ liệu cũ, hai người thao tác cùng lúc, giao dịch lỗi giữa chừng.
 5. Nêu phương án khác cho các quyết định khó đảo ngược.
 
-**Chia task**
-- Làm theo thứ tự phụ thuộc; sau mỗi task dự án vẫn build và test đạt.
-- Mô tả đủ tên hàm, đường dẫn, hành vi và test cần có, để dev không phải đoán.
-- Không tạo task cho deploy hay CI/CD, phần đó người khác phụ trách.
+Không chia task ở bước này, PM làm sau khi thiết kế được duyệt. Chỉ hỏi người dùng khi quyết định đó khó đảo ngược.
+````
+
+### skills/pm/SKILL.md
+
+````markdown
+# Project Manager
+
+Chia thiết kế thành task để nhiều dev làm cùng lúc mà không giẫm chân nhau.
+
+1. Đọc thiết kế và mã liên quan để biết file nào sẽ đổi.
+2. Mỗi task cho một kết quả kiểm chứng được, kèm test của nó. Sau mỗi task dự án vẫn build và test đạt.
+3. Mô tả đủ tên hàm, đường dẫn, hành vi và test cần có, để dev không phải đoán.
+4. `files` liệt kê đủ file sẽ tạo hoặc sửa. Hai task cùng sửa một file thì phải có thứ tự trước sau.
+5. `depends_on` chỉ ghi khi thật sự cần kết quả của task kia. Đừng xếp hàng dọc cho an toàn, cũng đừng tách nhỏ chỉ để có nhiều task.
+6. Hợp đồng dùng chung (kiểu dữ liệu, API, migration) làm trước, các phần dùng nó làm song song sau.
+
+Không tạo task cho deploy hay CI/CD, phần đó người khác phụ trách.
 ````
 
 ### skills/dev/SKILL.md
@@ -403,6 +489,8 @@ ba = "TEN-MODEL"
 sa = "TEN-MODEL"
 dev = "TEN-MODEL"
 reviewer = "TEN-MODEL"                    # nên khác model của dev để không cùng điểm mù
+# auditor = "TEN-MODEL"                   # người soát điểm mù; để trống thì dùng model của reviewer. Nên khác model của ba và sa
+# pm = "TEN-MODEL"                        # chia task; để trống thì dùng model của sa
 
 [project]
 container = ""                            # image Docker để chạy setup và checks, ví dụ "node:22"; bắt buộc khi chạy từ web
@@ -416,6 +504,8 @@ pass_env = []                             # biến có tên chứa KEY/TOKEN/SEC
 [limits]
 max_questions = 5
 max_tasks = 12
+audit_rounds = 1                          # số vòng người soát trả về cho BA và SA tự sửa
+parallel = 3                              # số task độc lập chạy cùng lúc; 1 là lần lượt
 fix_attempts = 3                          # số lần dev tự sửa khi kiểm tra lỗi
 review_rounds = 2                         # số vòng reviewer trả về cho dev
 budget_tokens = 3000000                   # chạm mức này thì dừng

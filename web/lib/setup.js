@@ -22,7 +22,8 @@ export function configFile(input, base) {
   }
   const s = JSON.stringify;
   return `# Cấu hình Baton cho repo này. Key AI nằm ở secret AI_GATEWAY_KEY, không ghi vào đây.
-# Muốn dùng skill riêng: thêm .baton/skills/<ba|sa|dev|reviewer>/SKILL.md
+# Muốn dùng skill riêng: thêm .baton/skills/<ba|auditor|sa|pm|dev|reviewer>/SKILL.md
+# Người soát (auditor) dùng model của reviewer, PM dùng model của sa. Muốn đổi: thêm auditor = "..." hoặc pm = "..." vào [models]
 skills_dir = "skills"
 
 [gateway]
@@ -50,7 +51,7 @@ on:
       action: { type: choice, options: [new, continue], required: true }
       slug: { type: string, required: true }
       text: { description: "Ý tưởng hoặc góp ý", type: string, default: "" }
-      pause: { description: "Dừng để duyệt sau BA và SA", type: boolean, default: true }
+      pause: { description: "Dừng để duyệt sau BA, SA và chia task", type: boolean, default: true }
 permissions:
   contents: write
   pull-requests: write

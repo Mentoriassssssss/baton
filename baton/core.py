@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 import tomllib
 import unicodedata
@@ -11,6 +12,7 @@ import urllib.request
 from pathlib import Path
 
 ROLES = ("ba", "sa", "dev", "reviewer")
+BORROWED = {"auditor": "reviewer", "pm": "sa"}  # roles that use another role's model until they get their own
 PROTECTED = [".github/", ".husky/", ".gitlab-ci.yml", ".baton/"]
 DEFAULT_SKILLS = Path(__file__).resolve().parents[1] / "skills"
 
@@ -30,11 +32,14 @@ def load_config(path):
     for role in ROLES:
         if not cfg["models"].get(role) or cfg["models"][role].startswith("TEN-MODEL"):
             raise FlowError(f"Chưa điền model cho role '{role}' trong [models]")
+    for role, lender in BORROWED.items():
+        cfg["models"][role] = cfg["models"].get(role) or cfg["models"][lender]
     cfg["limits"] = {
-        "json_retries": 2, "agent_steps": 60, "fix_attempts": 3, "review_rounds": 2,
+        "json_retries": 2, "agent_steps": 60, "fix_attempts": 3, "review_rounds": 2, "audit_rounds": 1, "parallel": 3,
         "max_tasks": 12, "max_questions": 5, "budget_tokens": 3_000_000,
         "check_timeout": 900, "diff_chars": 120_000, **cfg.get("limits", {}),
     }
+    cfg["limits"]["parallel"] = max(1, int(cfg["limits"]["parallel"]))
     p = cfg["project"]
     p.setdefault("base", "main")
     p.setdefault("remote", "origin")
@@ -62,6 +67,7 @@ class Run:
     def __init__(self, folder):
         self.folder = Path(folder)
         self.file = self.folder / "state.json"
+        self.lock = threading.RLock()  # tasks run in threads and share this object
         self.data = json.loads(self.file.read_text(encoding="utf-8")) if self.file.exists() else {}
 
     def __getitem__(self, key):
@@ -71,16 +77,21 @@ class Run:
         return self.data.get(key, default)
 
     def save(self, **changes):
-        self.data.update(changes)
-        self.folder.mkdir(parents=True, exist_ok=True)
-        tmp = self.file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
-        tmp.replace(self.file)
+        with self.lock:
+            self.data.update(changes)
+            self.folder.mkdir(parents=True, exist_ok=True)
+            tmp = self.file.with_suffix(".tmp")
+            tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.replace(self.file)
+
+    def spend(self, tokens):
+        with self.lock:
+            self.save(tokens=self.get("tokens", 0) + tokens)
 
     def log(self, **entry):
         self.folder.mkdir(parents=True, exist_ok=True)
         entry["at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-        with open(self.folder / "log.jsonl", "a", encoding="utf-8") as f:
+        with self.lock, open(self.folder / "log.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
     def checkpoint(self):
@@ -141,7 +152,7 @@ class Gateway:
         usage = (reply.get("usage") or {}).get("total_tokens")
         if usage is None:  # some gateways leave it out; estimate so the budget still works
             usage = (len(json.dumps(messages)) + len(json.dumps(message))) // 4
-        self.run.save(tokens=used + usage)
+        self.run.spend(usage)
         self.run.log(role=role, model=body["model"], tokens=usage,
                      skill=hashlib.sha256(messages[0]["content"].encode()).hexdigest()[:12],
                      finish=reply["choices"][0].get("finish_reason"))

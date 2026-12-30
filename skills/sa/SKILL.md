@@ -8,7 +8,4 @@ Thiết kế giải pháp nhỏ nhất đáp ứng đủ yêu cầu, theo kiến
 4. Xét: phân quyền, kiểm tra đầu vào, dữ liệu cũ, hai người thao tác cùng lúc, giao dịch lỗi giữa chừng.
 5. Nêu phương án khác cho các quyết định khó đảo ngược.
 
-**Chia task**
-- Làm theo thứ tự phụ thuộc; sau mỗi task dự án vẫn build và test đạt.
-- Mô tả đủ tên hàm, đường dẫn, hành vi và test cần có, để dev không phải đoán.
-- Không tạo task cho deploy hay CI/CD, phần đó người khác phụ trách.
+Không chia task ở bước này, PM làm sau khi thiết kế được duyệt. Chỉ hỏi người dùng khi quyết định đó khó đảo ngược.

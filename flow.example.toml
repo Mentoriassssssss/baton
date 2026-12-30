@@ -11,6 +11,8 @@ ba = "TEN-MODEL"
 sa = "TEN-MODEL"
 dev = "TEN-MODEL"
 reviewer = "TEN-MODEL"                    # nên khác model của dev để không cùng điểm mù
+# auditor = "TEN-MODEL"                   # người soát điểm mù; để trống thì dùng model của reviewer. Nên khác model của ba và sa
+# pm = "TEN-MODEL"                        # chia task; để trống thì dùng model của sa
 
 [project]
 container = ""                            # image Docker để chạy setup và checks, ví dụ "node:22"; bắt buộc khi chạy từ web
@@ -24,6 +26,8 @@ pass_env = []                             # biến có tên chứa KEY/TOKEN/SEC
 [limits]
 max_questions = 5
 max_tasks = 12
+audit_rounds = 1                          # số vòng người soát trả về cho BA và SA tự sửa
+parallel = 3                              # số task độc lập chạy cùng lúc; 1 là lần lượt
 fix_attempts = 3                          # số lần dev tự sửa khi kiểm tra lỗi
 review_rounds = 2                         # số vòng reviewer trả về cho dev
 budget_tokens = 3000000                   # chạm mức này thì dừng

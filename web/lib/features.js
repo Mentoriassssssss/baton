@@ -23,8 +23,8 @@ async function latestRuns(gh, repo) {
 }
 
 const pick = (state) => {
-  const { idea, stage, waiting, error, tokens, ba, sa, tasks_done, review, checks, ready, pr } = state;
-  return { idea, stage, waiting, error, tokens, ba, sa, tasks_done, review, checks, ready, pr };
+  const { idea, stage, waiting, error, tokens, ba, sa, plan, questions, audit, task_state, review, checks, ready, pr } = state;
+  return { idea, stage, waiting, error, tokens, ba, sa, plan, questions, audit, task_state, review, checks, ready, pr };
 };
 
 /** The few settings the page shows. The runner reads the real file; this only looks for simple `key = "text"` lines. */
@@ -33,7 +33,7 @@ function readConfig(text) {
     const found = new RegExp(`^${key}\\s*=\\s*("(?:[^"\\\\]|\\\\.)*")`, 'm').exec(text ?? '');
     try { return found ? JSON.parse(found[1]) : ''; } catch { return ''; }
   };
-  return Object.fromEntries(['base_url', 'ba', 'sa', 'dev', 'reviewer', 'container'].map((k) => [k, value(k)]));
+  return Object.fromEntries(['base_url', 'ba', 'sa', 'dev', 'reviewer', 'auditor', 'pm', 'container'].map((k) => [k, value(k)]));
 }
 
 export async function getProject(gh, repo) {

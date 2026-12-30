@@ -16,10 +16,10 @@ def state_dir():
 
 
 def summary(run):
-    tasks = (run.get("sa") or {}).get("tasks", [])
+    tasks = (run.get("plan") or {}).get("tasks", [])
     return {"slug": run["slug"], "title": (run.get("ba") or {}).get("title") or run["idea"][:80],
             "stage": run["stage"], "waiting": run["waiting"],
-            "error": run.get("error", "")[:300], "tasks_done": len(run.get("tasks_done", [])), "tasks": len(tasks),
+            "error": run.get("error", "")[:300], "tasks_done": sum(s["status"] == "done" for s in run.get("task_state", {}).values()), "tasks": len(tasks),
             "ready": run.get("ready"), "pr": run.get("pr"), "tokens": run.get("tokens", 0)}
 
 

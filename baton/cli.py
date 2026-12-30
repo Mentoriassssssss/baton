@@ -5,10 +5,11 @@ from pathlib import Path
 
 from .core import FlowError, Gateway, Run, load_config, slugify
 from .repo import git
-from .stages import stage_ba, stage_dev, stage_pr, stage_review, stage_sa
+from .stages import approve, needs_decision, stage_ba, stage_dev, stage_plan, stage_pr, stage_review, stage_sa, take_answers
 
+AFTER = {"ba": "sa", "sa": "plan", "plan": "dev"}  # steps a person can be asked to approve
 HOME = Path.home() / ".baton"
-NAMES = {"ba": "BA phân tích", "sa": "SA thiết kế", "dev": "Dev viết code", "review": "Reviewer", "pr": "Tạo PR"}
+NAMES = {"ba": "BA phân tích", "sa": "SA thiết kế", "plan": "PM chia task", "dev": "Dev viết code", "review": "Reviewer", "pr": "Tạo PR"}
 
 
 def say(text):
@@ -69,19 +70,14 @@ def advance_stages(cfg, run):
         stage = run["stage"]
         say(f"▶ {NAMES[stage]}")
         run.checkpoint()
-        if stage == "ba":
-            stage_ba(cfg, gw, run)
-            blocking = [q for q in run["ba"]["questions"] if q["blocking"]]
-            if blocking or run["pause"]:
-                run.save(waiting="ba")
-                return show_wait(run, blocking)
-            run.save(stage="sa")
-        elif stage == "sa":
-            stage_sa(cfg, gw, run)
-            if run["pause"]:
-                run.save(waiting="sa")
-                return show_wait(run, [])
-            run.save(stage="dev")
+        if stage in AFTER:
+            {"ba": stage_ba, "sa": stage_sa, "plan": stage_plan}[stage](cfg, gw, run)
+            asks = needs_decision(run, stage)
+            if asks or run["pause"]:
+                run.save(waiting=stage)
+                return show_wait(run, asks)
+            approve(run, stage)
+            run.save(stage=AFTER[stage])
         elif stage == "dev":
             stage_dev(cfg, gw, run, say)
             run.save(stage="review")
@@ -95,22 +91,23 @@ def advance_stages(cfg, run):
     say(f"  Đã dùng {run['tokens']:,} token")
 
 
-def show_wait(run, blocking):
+def show_wait(run, asks):
     say(f"⏸ Chờ bạn. Tài liệu: {run.worktree / 'docs' / 'features' / run['slug']}")
-    for q in blocking:
-        say(f"  {q['id']}: {q['question']}\n      đề xuất: {q['recommended']}")
+    for ask in asks:
+        say(f"  {ask}")
     say(f"  Đồng ý (dùng phương án đề xuất):  python -m baton continue {run['slug']}")
-    say(f"  Trả lời hoặc yêu cầu sửa:         python -m baton continue {run['slug']} --note \"...\"")
+    say(f"  Trả lời hoặc yêu cầu sửa:         python -m baton continue {run['slug']} --note \"Q-01: ...\"")
 
 
 def resume(cfg, run, note):
     waiting = run["waiting"]
     if note and not waiting:
-        raise FlowError("Chỉ dùng --note khi flow đang chờ bạn sau bước BA hoặc SA.")
+        raise FlowError("Chỉ dùng --note khi flow đang chờ bạn duyệt.")
     if waiting and note:
-        run.save(**{f"notes_{waiting}": run.get(f"notes_{waiting}", []) + [note]})
+        take_answers(run, waiting, note)
     elif waiting:
-        run.save(stage={"ba": "sa", "sa": "dev"}[waiting])
+        approve(run, waiting)
+        run.save(stage=AFTER[waiting])
     run.save(waiting="")
 
 
@@ -118,7 +115,7 @@ def main(argv=None):
     for stream in (sys.stdout, sys.stderr):  # Windows consoles are often not UTF-8
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
-    p = argparse.ArgumentParser(prog="baton", description="Ý tưởng → BA → SA → code → review → PR")
+    p = argparse.ArgumentParser(prog="baton", description="Ý tưởng → BA → SA → task → code → review → PR")
     p.add_argument("--config", default="flow.toml")
     p.add_argument("--runs", type=Path, default=HOME, help="nơi lưu trạng thái và worktree")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -127,7 +124,7 @@ def main(argv=None):
     n.add_argument("--idea-file")
     n.add_argument("--repo", default=".")
     n.add_argument("--slug")
-    n.add_argument("--pause", action="store_true", help="dừng để bạn duyệt sau BA và sau SA")
+    n.add_argument("--pause", action="store_true", help="dừng để bạn duyệt sau BA, SA và sau khi chia task")
     c = sub.add_parser("continue", help="chạy tiếp sau khi dừng hoặc lỗi")
     c.add_argument("slug")
     c.add_argument("--note")
