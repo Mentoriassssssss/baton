@@ -4,7 +4,8 @@ import sys
 from pathlib import Path
 
 from . import gates
-from .core import FlowError, Gateway, Run, load_config, slugify
+from .agents import make_gateway
+from .core import FlowError, Run, load_config, slugify
 from .repo import git
 from .stages import can_build, finished, stage_ba, stage_dev, stage_plan, stage_pr, stage_review, stage_sa
 from .sync import collect
@@ -68,7 +69,7 @@ def advance(cfg, run):
 
 
 def advance_stages(cfg, run):
-    gw = Gateway(cfg, run)
+    gw = make_gateway(cfg, run)
 
     def step(name):
         run.save(stage=name)

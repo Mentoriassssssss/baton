@@ -6,15 +6,21 @@ import * as features from '../api/features.js';
 import * as projects from '../api/projects.js';
 import * as setup from '../api/setup.js';
 import { sessionCookie } from '../lib/server.js';
-import { configFile } from '../lib/setup.js';
+import { configFile, updateConfig, workflowFile } from '../lib/setup.js';
 
-const SETUP = { base_url: 'https://ai.test/v1', ba: 'm1', sa: 'm1', dev: 'm1', reviewer: 'm2', auditor: '', pm: '', container: 'node:22', setup: 'npm ci', checks: ['npm test -- --name "a\\b"'] };
+const SETUP = { provider: 'api', base_url: 'https://ai.test/v1', ba: 'm1', sa: 'm1', dev: 'm1', reviewer: 'm2', auditor: '', pm: '', container: 'node:22', setup: 'npm ci', checks: ['npm test -- --name "a\\b"'] };
 const PROJECT = { sha: 'p1', content: Buffer.from(JSON.stringify({ name: 'Cửa hàng', created: '2026-12-28' })).toString('base64') };
-let gh, calls, tokens;
+let gh, calls, tokens, objects;
+/** GitHub's answer to `alias: object(expression: "…")`: a file's text, or a folder's entries. */
+const graphql = (query) => ({ data: { repository: Object.fromEntries([...query.matchAll(/(\w+): object\(expression: ("[^"]*")\)/g)].map(([, alias, path]) => {
+  const value = objects[JSON.parse(path)];
+  return [alias, value === undefined ? null : typeof value === 'string' ? { text: value } : { entries: value }];
+})) } });
 
 beforeEach(() => {
   Object.assign(process.env, { GITHUB_APP_CLIENT_ID: 'id', GITHUB_APP_CLIENT_SECRET: 'bi-mat', GITHUB_APP_SLUG: 'baton-app' });
   calls = []; tokens = [];
+  objects = { 'baton-state:project.json': JSON.stringify({ name: 'Cửa hàng', created: '2026-12-28' }) };
   gh = {
     '/repos/me/shop': { permissions: { push: true }, default_branch: 'main', private: true, owner: { login: 'me' } },
     '/repos/me/shop/actions/workflows/baton.yml/runs?per_page=50': { workflow_runs: [] },
@@ -28,6 +34,7 @@ beforeEach(() => {
     }
     const path = String(url).replace('https://api.github.com', '');
     tokens.push(options.headers.authorization);
+    if (path === '/graphql' && !gh[path]) return new Response(JSON.stringify(graphql(JSON.parse(options.body).query)));
     if (options.method !== 'GET') calls.push([options.method, path, JSON.parse(options.body)]);
     const value = gh[`${options.method} ${path}`] ?? gh[path];
     if (value === 204) return new Response(null, { status: 204 });
@@ -128,17 +135,20 @@ test('creates, renames and removes a project', async () => {
 });
 
 test('a project shows its features and settings, without internal paths', async () => {
-  Object.assign(gh, {
-    '/repos/me/shop/contents/runs?ref=baton-state': [{ type: 'dir', name: 'xuat' }],
-    '/repos/me/shop/contents/runs/xuat/inbox?ref=baton-state': [{ name: '17-P-02-accept.json' }, { name: 'x.json' }],
-    '/repos/me/shop/contents/runs/xuat/state.json?ref=baton-state': { stage: 'wait', tickets: [{ id: 'P-02', status: 'pending' }], repo: '/secret', config: '/secret' },
+  const state = { stage: 'wait', tickets: [{ id: 'P-02', status: 'pending' }], repo: '/secret', config: '/secret' };
+  Object.assign(objects, {
+    'baton-state:runs': [{ name: 'xuat', type: 'tree', object: { entries: [{ name: 'state.json' }, { name: 'inbox', object: { entries: [{ name: '17-P-02-accept.json' }, { name: 'x.json' }] } }] } },
+      { name: 'dai', type: 'tree', object: { entries: [{ name: 'state.json' }] } }, { name: 'moi', type: 'tree', object: { entries: [] } }],
+    'baton-state:runs/xuat/state.json': JSON.stringify(state),
+    'baton-state:runs/dai/state.json': '{"stage": "do', // GitHub cuts very long files
+    'HEAD:.baton/config.toml': configFile(SETUP, 'main'),
   });
-  const plain = globalThis.fetch;
-  globalThis.fetch = (url, o) => (String(url).endsWith('/contents/.baton/config.toml') ? new Response(configFile(SETUP, 'main')) : plain(url, o));
+  gh['/repos/me/shop/contents/runs/dai/state.json?ref=baton-state'] = { stage: 'dev' };
   const text = await (await projects.GET(request('projects?repo=me/shop', { cookie: me() }))).text();
   const data = JSON.parse(text);
   assert.deepEqual([data.name, data.configured, data.features[0].slug, data.features[0].inbox], ['Cửa hàng', true, 'xuat', [{ ticket: 'P-02', decision: 'accept' }]]);
-  assert.deepEqual(data.config, { base_url: SETUP.base_url, ba: 'm1', sa: 'm1', dev: 'm1', reviewer: 'm2', auditor: '', pm: '', container: 'node:22' });
+  assert.deepEqual(data.config, { provider: 'api', base_url: SETUP.base_url, ba: 'm1', sa: 'm1', dev: 'm1', reviewer: 'm2', auditor: '', pm: '', container: 'node:22' });
+  assert.deepEqual(data.features.map((f) => f.stage), ['wait', 'dev', 'ba']);
   assert.ok(!text.includes('/secret'));
 });
 
@@ -205,7 +215,35 @@ test('opens one setup pull request', async () => {
 });
 
 test('config input cannot add settings', () => {
-  for (const bad of [{ base_url: 'http://ai.test' }, { ba: 'x"\ny' }, { container: '-v /:/x' }, { setup: 'a\nb = 1' }, { checks: [] }, { checks: ['a\u0000'] }]) {
+  for (const bad of [{ provider: 'x' }, { provider: 'constructor' }, { base_url: 'http://ai.test' }, { ba: 'x"\ny' }, { container: '-v /:/x' }, { setup: 'a\nb = 1' }, { checks: [] }, { checks: ['a\u0000'] }]) {
     assert.throws(() => configFile({ ...SETUP, ...bad }, 'main'), undefined, JSON.stringify(bad));
   }
+});
+
+test('a subscription needs no gateway address, and Codex runs wait for each other', () => {
+  const text = configFile({ ...SETUP, provider: 'claude-code', base_url: '' }, 'main');
+  assert.match(text, /\[gateway\]\nprovider = "claude-code"\n\n\[models\]/);
+  assert.match(workflowFile('codex'), /group: baton\n  queue: max/);
+  assert.match(workflowFile(), /group: baton-\$\{\{ inputs\.slug \}\}\n/);
+  assert.match(workflowFile(), /CLAUDE_CODE_OAUTH_TOKEN: \$\{\{ secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}\n      CODEX_AUTH_JSON/);
+});
+
+test('changing the provider keeps the rest of the config', () => {
+  const old = configFile(SETUP, 'main').replace('[project]', 'auditor = "m9"\n\n[project]').replace('[gateway]', '[gateway]\nretry_seconds = 9') + '\n[limits]\nparallel = 2\n';
+  const claude = updateConfig(old, { ...SETUP, provider: 'claude-code', dev: 'sonnet' });
+  assert.match(claude, /provider = "claude-code"/);
+  assert.match(claude, /dev = "sonnet"/);
+  assert.ok(!claude.includes('auditor = "m9"') && claude.includes('parallel = 2') && claude.includes('retry_seconds = 9') && claude.includes('container = "node:22"'));
+  assert.ok(updateConfig(old, { ...SETUP, dev: 'm3' }).includes('auditor = "m9"'));
+  const back = updateConfig(claude, { ...SETUP, base_url: 'https://new.test/v1' });
+  assert.equal(back.match(/^base_url/gm).length, 1);
+  assert.match(back, /base_url = "https:\/\/new\.test\/v1"/);
+  assert.throws(() => updateConfig('[models]\n', SETUP));
+});
+
+test('a public repo cannot use a ChatGPT sign-in', async () => {
+  gh['/repos/me/shop'].private = false;
+  const answer = await setup.POST(request('setup?repo=me/shop', { cookie: me(), data: { ...SETUP, provider: 'codex' } }));
+  assert.equal(answer.status, 400);
+  assert.deepEqual(calls, []);
 });

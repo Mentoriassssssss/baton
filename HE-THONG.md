@@ -86,16 +86,23 @@ baton/
 │   ├── cli.py             lệnh new, continue, status; điều phối các bước
 │   ├── gates.py           cổng, phiếu, câu hỏi, quyết định của bạn
 │   ├── core.py            cấu hình, trạng thái, nạp skill, gọi gateway
+│   ├── agents.py          chạy bằng Claude Code hoặc Codex, đưa công cụ của Baton cho chúng qua MCP
+│   ├── codex_login.py     giữ đăng nhập Codex giữa các lượt chạy trên GitHub Actions
 │   ├── stages.py          BA, soát, SA, PM, Dev, Reviewer, PR và định dạng kết quả
 │   └── repo.py            git, lệnh kiểm tra, công cụ file cho agent
 ├── skills/
 │   ├── ba/  auditor/  sa/  pm/  dev/  reviewer/
-└── tests/test_flow.py     test toàn luồng với gateway giả
+└── tests/                 test toàn luồng với gateway và CLI giả
 ```
 
 - **Ngôn ngữ:** Python 3.11+, chỉ dùng thư viện chuẩn.
 - **Phụ thuộc ngoài:** `git`, và GitHub CLI `gh` đã đăng nhập.
-- **Gateway:** API kiểu OpenAI, `POST {base_url}/chat/completions`, có hỗ trợ tool calling.
+- **Ba cách chạy AI** (`gateway.provider`):
+  - `api`: API kiểu OpenAI, `POST {base_url}/chat/completions`, có hỗ trợ tool calling.
+  - `claude-code`: gói Claude, qua lệnh `claude -p`.
+  - `codex`: gói ChatGPT, qua lệnh `codex exec`.
+
+Với `claude-code` và `codex`, Baton mở một máy chủ MCP trên `127.0.0.1`, có mã truy cập riêng cho mỗi lượt, và chỉ đưa ra công cụ ở [mục 9](#9-công-cụ-của-agent). Công cụ chạy lệnh và tìm web có sẵn bị tắt. Thư mục làm việc của CLI là một thư mục trống, nên `CLAUDE.md`, `AGENTS.md` và hook trong repo không được nạp. Các cổng, phiếu, task và review không đổi.
 
 ### Khi chạy từ web
 
@@ -104,7 +111,7 @@ flowchart LR
     U[Người dùng] -- đăng nhập GitHub --> V[Trang web trên Vercel]
     V -- bằng quyền của người dùng --> G[GitHub Actions trong repo của họ]
     E[Repo Baton public] -- mã của agent --> G
-    G -- key của họ --> AI[Gateway]
+    G -- key hoặc gói của họ --> AI[Gateway, Claude Code hoặc Codex]
     G -- nhánh feature, PR --> T[Repo của họ]
     G -- trạng thái --> S[Nhánh baton-state]
     V -- đọc --> S
@@ -112,7 +119,7 @@ flowchart LR
 
 - **Không có database.** GitHub là nơi giữ tài khoản, quyền, trạng thái và key.
 - `web/`: đăng nhập qua GitHub App. Token của người dùng nằm trong cookie đã mã hóa, hết hạn sau 8 giờ, và không lưu trên máy chủ.
-- **Project** là file `project.json` ở nhánh `baton-state` của repo được nối, nên ai có quyền ghi vào repo thì cùng thấy project đó. Gỡ project chỉ xóa file này.
+- **Project** là file `project.json` ở nhánh `baton-state` của repo được nối, nên ai có quyền ghi vào repo thì cùng thấy project đó. Ngắt kết nối repo chỉ xóa file này. Trang web đọc cả project bằng hai vòng gọi GitHub, không phụ thuộc số feature, và giữ dữ liệu đã đọc trong bộ nhớ của tab để chuyển trang không phải chờ.
 - **Phân quyền:** mọi lệnh gọi GitHub dùng token của chính người đó, và cần quyền ghi vào repo.
 - `.github/workflows/run.yml`: workflow dùng chung mà repo của người dùng gọi tới.
 - Trong repo của người dùng: `.baton/config.toml`, `.github/workflows/baton.yml`, và skill riêng nếu có ở `.baton/skills/<vai trò>/`.
@@ -192,7 +199,8 @@ docs/features/<slug>/04-plan.md
 
 | Mục | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|---|
-| `gateway` | `base_url` | bắt buộc | Địa chỉ gateway |
+| `gateway` | `provider` | `api` | `api`, `claude-code` hoặc `codex` |
+| | `base_url` | bắt buộc với `api` | Địa chỉ gateway |
 | | `api_key_env` | `AI_GATEWAY_KEY` | Tên biến môi trường chứa key |
 | | `retry_seconds` | 3 | Thời gian chờ gốc khi thử lại |
 | `models` | `ba`, `sa`, `dev`, `reviewer` | bắt buộc | Model cho từng vai trò |
@@ -207,12 +215,13 @@ docs/features/<slug>/04-plan.md
 | | `protected` | trống | Nơi agent không được sửa, thêm vào `.github/`, `.husky/`, `.gitlab-ci.yml`, `.baton/` |
 | `limits` | `max_questions` | 5 | Số câu hỏi tối đa mỗi lượt |
 | | `audit_rounds` | 1 | Số vòng người soát trả về cho tác giả tự sửa |
-| | `parallel` | 3 | Số task độc lập chạy cùng lúc |
+| | `parallel` | 3 | Số task độc lập chạy cùng lúc; `codex` luôn là 1 |
+| | `agent_timeout` | 3600 giây | Thời gian tối đa một lượt Claude Code hoặc Codex |
 | | `max_tasks` | 12 | Số task tối đa |
 | | `fix_attempts` | 3 | Số lần dev tự sửa khi kiểm tra lỗi |
 | | `review_rounds` | 2 | Số vòng sửa theo review |
 | | `json_retries` | 2 | Số lần yêu cầu sửa kết quả sai định dạng |
-| | `agent_steps` | 60 | Số lượt gọi tối đa trong một lần agent làm việc |
+| | `agent_steps` | 60 | Số lượt gọi tối đa trong một lần agent làm việc; không áp dụng cho `codex` |
 | | `budget_tokens` | 3.000.000 | Chạm mức này thì dừng |
 | | `check_timeout` | 900 giây | Thời gian tối đa mỗi lệnh kiểm tra |
 | | `diff_chars` | 120.000 | Độ dài diff tối đa gửi cho reviewer |
@@ -251,12 +260,15 @@ Agent không có công cụ chạy lệnh tùy ý.
 - Chặn đọc và ghi `.git`, `.env`, file key và chứng chỉ.
 - Lệnh kiểm tra không thấy biến môi trường có tên chứa KEY, TOKEN, SECRET, PASSWORD, CREDENTIAL.
 - Nội dung repo và ý tưởng được khai báo là dữ liệu, không phải chỉ thị cho AI.
+- Claude Code và Codex không nhận token GitHub, API key hay biến nhạy cảm khác; chúng chỉ có đăng nhập của chính mình.
+- Đăng nhập Codex lưu ở `baton-state/codex-login.enc`, mã hóa AES-256 và có kiểm tra toàn vẹn, khóa tạo từ secret `CODEX_AUTH_JSON`. Đổi secret thì bản cũ bị bỏ qua.
 
 **Rủi ro còn lại**
 - Mọi repo người dùng chạy mã từ nhánh `main` của Baton. Ai ghi được vào nhánh đó thì chạm được tới key và token của họ.
 - Repo public thì ý tưởng, thiết kế và nhật ký cũng public.
 - `checks` chạy code do AI viết. Đặt `project.container` thì code chỉ thấy thư mục dự án; không đặt thì nó đọc được file trên máy. Cả hai trường hợp vẫn dùng được mạng.
-- Mã nguồn được gửi tới gateway. Chỉ dùng với dự án được phép.
+- Mã nguồn được gửi tới gateway, Anthropic hoặc OpenAI. Chỉ dùng với dự án được phép.
+- Codex vẫn giữ công cụ `apply_patch` của nó, nhưng chạy ở chế độ chỉ đọc trong thư mục trống.
 - Nên bật branch protection cho nhánh gốc và bắt buộc có người approve.
 
 ## 11. Xử lý lỗi
@@ -265,6 +277,7 @@ Agent không có công cụ chạy lệnh tùy ý.
 |---|---|
 | Gateway lỗi tạm thời hoặc quá tải | Thử lại, tổng cộng 5 lần, thời gian chờ tăng dần |
 | Gateway từ chối yêu cầu | Dừng, báo lỗi; chạy `continue` sau khi sửa |
+| Gói Claude hoặc ChatGPT hết hạn mức, hoặc mất đăng nhập | Dừng, ghi rõ lý do; `continue` khi có lại |
 | AI trả sai định dạng hoặc thiếu yêu cầu | Gửi lỗi cụ thể để AI sửa, quá số lần thì dừng |
 | Câu trả lời bị cắt vì quá dài | Dừng và báo |
 | Hết ngân sách token | Dừng; tăng giới hạn rồi `continue` |
@@ -273,9 +286,9 @@ Agent không có công cụ chạy lệnh tùy ý.
 
 ## 12. Tình trạng và giới hạn hiện tại
 
-**Đã kiểm chứng:** 22 test cho engine và 11 test cho API web đạt trên Linux, dùng git thật, còn gateway và GitHub là giả. Giao diện đã bấm thử bằng dữ liệu mẫu.
+**Đã kiểm chứng:** 28 test cho engine và 14 test cho API web đạt trên Linux, dùng git thật, còn gateway, CLI và GitHub là giả. Claude Code 2.1.358 và Codex 0.180.0 thật đã chạy với máy chủ AI giả: gọi được công cụ của Baton và tiếp tục được hội thoại. Giao diện đã bấm thử bằng dữ liệu mẫu.
 
-**Chưa kiểm chứng:** model thật, GitHub Actions thật, Vercel thật, Docker, Windows.
+**Chưa kiểm chứng:** model thật, gói Claude và gói ChatGPT thật, GitHub Actions thật, Vercel thật, Docker, Windows.
 
 **Giới hạn đã biết**
 - Chỉ hỗ trợ GitHub. Mỗi project nối với một repo.
@@ -295,8 +308,8 @@ Agent không có công cụ chạy lệnh tùy ý.
 ## 13. Quyết định còn mở và lộ trình
 
 **Đã chốt**
-- Mỗi người dùng key AI của mình. Ai có tài khoản GitHub cũng đăng nhập được.
-- Dự án nằm trên GitHub; mỗi repo tự chọn gateway theo chuẩn OpenAI.
+- Mỗi người dùng key hoặc gói AI của mình. Ai có tài khoản GitHub cũng đăng nhập được.
+- Dự án nằm trên GitHub; mỗi repo tự chọn gateway theo chuẩn OpenAI, gói Claude hoặc gói ChatGPT.
 
 **Lộ trình đề xuất**
 1. Chạy thử trên repo phụ với model thật, chỉnh skill theo kết quả.
@@ -554,6 +567,7 @@ Mỗi nhận xét nêu tình huống cụ thể gây lỗi và dòng mã. Không
 skills_dir = "skills"                     # role nào không có skill riêng thì dùng bộ mặc định
 
 [gateway]
+provider = "api"                          # "api": dùng API key; "claude-code": gói Claude; "codex": gói ChatGPT. Hai loại sau không cần hai dòng dưới
 base_url = "https://gateway-cua-ban/v1"   # chuẩn OpenAI, tool tự thêm /chat/completions
 api_key_env = "AI_GATEWAY_KEY"            # tên biến môi trường, KHÔNG dán key vào đây
 
@@ -580,6 +594,7 @@ max_tasks = 12
 audit_rounds = 1                          # số vòng người soát trả về cho BA và SA tự sửa
 parallel = 3                              # số task độc lập chạy cùng lúc; 1 là lần lượt
 fix_attempts = 3                          # số lần dev tự sửa khi kiểm tra lỗi
+agent_timeout = 3600                      # giây tối đa cho một lượt Claude Code hoặc Codex
 review_rounds = 2                         # số vòng reviewer trả về cho dev
 budget_tokens = 3000000                   # chạm mức này thì dừng
 ```

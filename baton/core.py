@@ -13,6 +13,7 @@ from pathlib import Path
 
 ROLES = ("ba", "sa", "dev", "reviewer")
 BORROWED = {"auditor": "reviewer", "pm": "sa"}  # roles that use another role's model until they get their own
+PROVIDERS = ("api", "claude-code", "codex")
 PROTECTED = [".github/", ".husky/", ".gitlab-ci.yml", ".baton/"]
 DEFAULT_SKILLS = Path(__file__).resolve().parents[1] / "skills"
 
@@ -37,6 +38,11 @@ def load_config(path):
     for section in ("gateway", "models", "project"):
         if section not in cfg:
             raise FlowError(f"Thiếu mục [{section}] trong {path.name}")
+    gateway = cfg["gateway"]
+    if gateway.setdefault("provider", "api") not in PROVIDERS:
+        raise FlowError(f"gateway.provider phải là một trong: {', '.join(PROVIDERS)}")
+    if gateway["provider"] == "api" and not gateway.get("base_url"):
+        raise FlowError("Thiếu gateway.base_url")
     for role in ROLES:
         if not cfg["models"].get(role) or cfg["models"][role].startswith("TEN-MODEL"):
             raise FlowError(f"Chưa điền model cho role '{role}' trong [models]")
@@ -45,9 +51,11 @@ def load_config(path):
     cfg["limits"] = {
         "json_retries": 2, "agent_steps": 60, "fix_attempts": 3, "review_rounds": 2, "audit_rounds": 1, "parallel": 3,
         "max_tasks": 12, "max_questions": 5, "budget_tokens": 3_000_000,
-        "check_timeout": 900, "diff_chars": 120_000, **cfg.get("limits", {}),
+        "check_timeout": 900, "agent_timeout": 3600, "diff_chars": 120_000, **cfg.get("limits", {}),
     }
     cfg["limits"]["parallel"] = max(1, int(cfg["limits"]["parallel"]))
+    if gateway["provider"] == "codex":
+        cfg["limits"]["parallel"] = 1  # one ChatGPT sign-in must not be used by several Codex processes at once
     p = cfg["project"]
     p.setdefault("base", "main")
     p.setdefault("remote", "origin")

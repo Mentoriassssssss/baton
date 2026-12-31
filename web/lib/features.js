@@ -1,4 +1,4 @@
-import { readProject } from './projects.js';
+import { parseProject } from './projects.js';
 import { HttpError, SLUG, STATE, writableRepo } from './server.js';
 
 const WORKFLOW = '/actions/workflows/baton.yml';
@@ -25,7 +25,7 @@ async function latestRuns(gh, repo) {
 /** Decisions that no run has applied yet, as {ticket, decision}. The file name says what is inside: "<time>-<ticket>-<decision>.json". */
 async function inbox(gh, repo, slug) {
   const files = await gh(`/repos/${repo}/contents/runs/${slug}/inbox?ref=${STATE}`, { optional: true });
-  return (Array.isArray(files) ? files : []).map((f) => /^\d+-(P-\d+|new)-([a-z]+)\.json$/.exec(f.name)).filter(Boolean).map(([, ticket, decision]) => ({ ticket, decision }));
+  return decisions((Array.isArray(files) ? files : []).map((f) => f.name));
 }
 const pending = (state) => (state?.tickets ?? []).some((t) => t.status === 'pending');
 
@@ -40,27 +40,56 @@ function readConfig(text) {
     const found = new RegExp(`^${key}\\s*=\\s*("(?:[^"\\\\]|\\\\.)*")`, 'm').exec(text ?? '');
     try { return found ? JSON.parse(found[1]) : ''; } catch { return ''; }
   };
-  return Object.fromEntries(['base_url', 'ba', 'sa', 'dev', 'reviewer', 'auditor', 'pm', 'container'].map((k) => [k, value(k)]));
+  return Object.fromEntries(['provider', 'base_url', 'ba', 'sa', 'dev', 'reviewer', 'auditor', 'pm', 'container'].map((k) => [k, value(k)]));
 }
 
+const decisions = (names) => names.map((name) => /^\d+-(P-\d+|new)-([a-z]+)\.json$/.exec(name)).filter(Boolean).map(([, ticket, decision]) => ({ ticket, decision }));
+
+/** Reads files and folders of the repo with one call. Aliases may only come from this file, and expressions are quoted. */
+async function readObjects(gh, repo, fields) {
+  const [owner, name] = repo.split('/').map((x) => JSON.stringify(x));
+  const { data } = await gh('/graphql', { data: { query: `{ repository(owner: ${owner}, name: ${name}) { ${fields.join(' ')} } }` } });
+  if (!data?.repository) throw new HttpError(404, 'Không thấy repo, hoặc Baton chưa được cài cho repo này');
+  return data.repository;
+}
+const blob = (alias, expression) => `${alias}: object(expression: ${JSON.stringify(expression)}) { ... on Blob { text } }`;
+const tree = (alias, expression, more = '') => `${alias}: object(expression: ${JSON.stringify(expression)}) { ... on Tree { entries { name type ${more} } } }`;
+
+/** The states of all features, 40 to a call. A file that GitHub cut short is read again by itself. */
+async function readStates(gh, repo, slugs) {
+  const parts = Array.from({ length: Math.ceil(slugs.length / 40) }, (_, i) => slugs.slice(i * 40, i * 40 + 40));
+  const found = await Promise.all(parts.map(async (part) => {
+    const files = await readObjects(gh, repo, part.map((slug, i) => blob(`s${i}`, `${STATE}:runs/${slug}/state.json`)));
+    return Promise.all(part.map(async (slug, i) => {
+      const text = files[`s${i}`]?.text;
+      if (!text) return [slug, null];
+      try { return [slug, JSON.parse(text)]; } catch { return [slug, await stateFile(gh, repo, slug, 'state.json')]; }
+    }));
+  }));
+  return new Map(found.flat());
+}
+
+/** Two rounds to GitHub, however many features there are. Each round costs the visitor about a third of a second. */
 export async function getProject(gh, repo) {
-  const [info, project] = await Promise.all([writableRepo(gh, repo), readProject(gh, repo)]);
+  const owner = repo.split('/')[0];
+  const [info, runs, [pull], files] = await Promise.all([writableRepo(gh, repo), latestRuns(gh, repo),
+    gh(`/repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${owner}:baton/setup`)}`),
+    readObjects(gh, repo, [blob('project', `${STATE}:project.json`), blob('config', 'HEAD:.baton/config.toml'), blob('setup', 'baton/setup:.baton/config.toml'), tree('skills', 'HEAD:.baton/skills'),
+      tree('runs', `${STATE}:runs`, 'object { ... on Tree { entries { name object { ... on Tree { entries { name } } } } } }')])]);
+  const project = parseProject(files.project?.text);
   if (!project) throw new HttpError(404, 'Repo này chưa gắn với project nào');
   const base = { ...project, repo, private: info.private, branch: info.default_branch };
-  const [folders, runs, config, skills] = await Promise.all([
-    gh(`/repos/${repo}/contents/runs?ref=${STATE}`, { optional: true }), latestRuns(gh, repo),
-    gh(`/repos/${repo}/contents/.baton/config.toml`, { raw: true, optional: true }), gh(`/repos/${repo}/contents/.baton/skills`, { optional: true })]);
-  if (!runs) {
-    const [setup] = await gh(`/repos/${repo}/pulls?state=open&head=${encodeURIComponent(`${info.owner.login}:baton/setup`)}`);
-    return { ...base, configured: false, setup: setup?.html_url ?? null, features: [] };
-  }
-  const saved = (folders ?? []).filter((f) => f.type === 'dir' && SLUG.test(f.name)).map((f) => f.name);
-  const slugs = [...new Set([...runs.keys(), ...saved])].slice(0, 60);
-  const features = await Promise.all(slugs.map(async (slug) => {
-    const state = saved.includes(slug) ? await stateFile(gh, repo, slug, 'state.json') : null;
-    return { stage: 'ba', ...(state ? pick(state) : {}), slug, run: runs.get(slug) ?? null, inbox: pending(state) ? await inbox(gh, repo, slug) : [] };
-  }));
-  return { ...base, configured: true, config: readConfig(config), skills: (Array.isArray(skills) ? skills : []).map((x) => x.name), features };
+  const setup = pull ? { url: pull.html_url, provider: readConfig(files.setup?.text).provider || 'api' } : null;
+  if (!runs) return { ...base, configured: false, setup, features: [] };
+  const saved = new Map((files.runs?.entries ?? []).filter((f) => f.type === 'tree' && SLUG.test(f.name)).map((f) => [f.name, f.object?.entries ?? []]));
+  const slugs = [...new Set([...runs.keys(), ...saved.keys()])].slice(0, 60);
+  const states = await readStates(gh, repo, slugs.filter((slug) => saved.get(slug)?.some((x) => x.name === 'state.json')));
+  const features = slugs.map((slug) => {
+    const state = states.get(slug);
+    const waiting = saved.get(slug)?.find((x) => x.name === 'inbox')?.object?.entries ?? [];
+    return { stage: 'ba', ...(state ? pick(state) : {}), slug, run: runs.get(slug) ?? null, inbox: pending(state) ? decisions(waiting.map((x) => x.name)) : [] };
+  });
+  return { ...base, configured: true, setup, config: readConfig(files.config?.text), skills: (files.skills?.entries ?? []).map((x) => x.name), features };
 }
 
 export async function getFeature(gh, repo, slug) {

@@ -14,7 +14,7 @@ async function installedRepos(gh) {
     .sort((a, b) => a.full_name.localeCompare(b.full_name));
 }
 
-const parse = (text) => {
+export const parseProject = (text) => {
   try {
     const p = JSON.parse(text);
     return p && typeof p.name === 'string' ? { name: p.name, description: String(p.description ?? ''), created: String(p.created ?? '') } : null;
@@ -32,7 +32,7 @@ export async function listProjects(gh) {
     }).join('\n');
     const { data } = await gh('/graphql', { data: { query: `{ ${query} }` } });
     part.forEach((r, n) => {
-      const project = parse(data?.[`r${n}`]?.file?.text ?? '');
+      const project = parseProject(data?.[`r${n}`]?.file?.text ?? '');
       if (project) found.set(r.full_name, { ...project, repo: r.full_name, private: r.private, features: data[`r${n}`].runs?.entries?.length ?? 0 });
     });
   }
@@ -48,18 +48,13 @@ const contents = (repo) => `/repos/${repo}/contents/${FILE}`;
 const current = (gh, repo) => gh(`${contents(repo)}?ref=${STATE}`, { optional: true });
 const encode = (value) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`).toString('base64');
 
-export async function readProject(gh, repo) {
-  const file = await current(gh, repo);
-  return file ? parse(Buffer.from(file.content, 'base64').toString('utf8')) : null;
-}
-
 export async function saveProject(gh, repo, { name, description = '' }) {
   const clean = typeof name === 'string' ? name.trim() : '';
   if (!clean || clean.length > 80) throw new HttpError(400, 'Tên project cần từ 1 đến 80 ký tự');
   if (typeof description !== 'string' || description.length > 500) throw new HttpError(400, 'Mô tả dài quá 500 ký tự');
   await writableRepo(gh, repo);
   const file = await current(gh, repo);
-  const old = file && parse(Buffer.from(file.content, 'base64').toString('utf8'));
+  const old = file && parseProject(Buffer.from(file.content, 'base64').toString('utf8'));
   const project = { name: clean, description: description.trim(), created: old?.created || new Date().toISOString() };
   if (file || await gh(`/repos/${repo}/git/ref/heads/${STATE}`, { optional: true })) {
     await gh(contents(repo), { method: 'PUT', data: { message: 'project: cập nhật', content: encode(project), branch: STATE, ...(file ? { sha: file.sha } : {}) } });

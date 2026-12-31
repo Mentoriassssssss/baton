@@ -3,6 +3,7 @@
 skills_dir = "skills"                     # role nào không có skill riêng thì dùng bộ mặc định
 
 [gateway]
+provider = "api"                          # "api": dùng API key; "claude-code": gói Claude; "codex": gói ChatGPT. Hai loại sau không cần hai dòng dưới
 base_url = "https://gateway-cua-ban/v1"   # chuẩn OpenAI, tool tự thêm /chat/completions
 api_key_env = "AI_GATEWAY_KEY"            # tên biến môi trường, KHÔNG dán key vào đây
 
@@ -29,5 +30,6 @@ max_tasks = 12
 audit_rounds = 1                          # số vòng người soát trả về cho BA và SA tự sửa
 parallel = 3                              # số task độc lập chạy cùng lúc; 1 là lần lượt
 fix_attempts = 3                          # số lần dev tự sửa khi kiểm tra lỗi
+agent_timeout = 3600                      # giây tối đa cho một lượt Claude Code hoặc Codex
 review_rounds = 2                         # số vòng reviewer trả về cho dev
 budget_tokens = 3000000                   # chạm mức này thì dừng
