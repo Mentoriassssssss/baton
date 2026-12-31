@@ -9,6 +9,8 @@ on:
       pause: { type: boolean, default: true }
     secrets:
       AI_GATEWAY_KEY: { required: false }
+      CLAUDE_CODE_OAUTH_TOKEN: { required: false }
+      CODEX_AUTH_JSON: { required: false }
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -22,6 +24,8 @@ jobs:
       BATON_REPO: ${{ github.workspace }}/../target
       BATON_STATE_DIR: ${{ github.workspace }}/../baton-state
       BATON_REQUIRE_CONTAINER: "1"
+      BATON_PRIVATE: ${{ github.event.repository.private }}
+      CODEX_HOME: ${{ github.workspace }}/../baton-codex
       # Chỉ nằm trong biến môi trường. Code do AI viết chạy trong container và không thấy các biến này.
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -47,7 +51,20 @@ jobs:
             echo 'Nhánh này do Baton ghi: trạng thái và nhật ký của từng feature. Đừng merge.' > README.md
             git add . && git commit -qm "state: init" && git push -q origin HEAD:baton-state
           fi
+      - name: Cài Claude Code hoặc Codex, nếu dự án dùng
+        env: { GH_TOKEN: "" }
+        run: python -m baton.agents "$BATON_REPO/.baton/config.toml"
+      - name: Lấy đăng nhập Codex
+        env:
+          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+        run: python -m baton.codex_login restore
       - name: Chạy flow
         env:
           AI_GATEWAY_KEY: ${{ secrets.AI_GATEWAY_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: python -m baton.action
+      - name: Lưu đăng nhập Codex
+        if: always()
+        env:
+          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+        run: python -m baton.codex_login save
