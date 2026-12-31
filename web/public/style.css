@@ -30,7 +30,7 @@ svg.icon { width: 1.25em; height: 1.25em; flex: none; fill: none; stroke: curren
 /* header: brand, project, five places to go */
 #top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 20px; height: 60px; padding: 0 24px; background: var(--card); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 1.125rem; color: var(--ink); text-decoration: none; } .brand img { width: 26px; height: 26px; display: block; }
-#top select { width: auto; max-width: 220px; min-height: 40px; padding: 6px 10px; font-weight: 500; }
+#top select { width: auto; min-width: 180px; max-width: 240px; min-height: 40px; padding-block: 6px; font-weight: 500; }
 #nav { display: flex; gap: 2px; align-self: stretch; }
 #nav a { position: relative; display: flex; align-items: center; gap: 8px; padding: 0 13px; color: var(--soft); text-decoration: none; font-weight: 500; font-size: .9375rem; transition: color .15s; }
 #nav a:hover { color: var(--ink); } #nav a[aria-current] { color: var(--ink); } #nav a[aria-current]::after { content: ""; position: absolute; inset: auto 13px -1px; height: 3px; background: var(--go); border-radius: 3px 3px 0 0; }
@@ -60,6 +60,19 @@ button[aria-busy=true]::before { content: ""; width: 15px; height: 15px; border:
 
 label { display: block; margin: 18px 0 6px; font-weight: 500; } label.check { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 7px 0; font-weight: 400; cursor: pointer; }
 input:not([type=checkbox], [type=radio]), select, textarea { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid light-dark(#8ea09c, #566a66); border-radius: var(--r); background: var(--card); color: inherit; font: inherit; } textarea { min-height: 112px; resize: vertical; }
+/* Dropdowns: an own arrow everywhere, and an own list where the browser can draw one. It stays a real select, so keyboard and phone pickers work. */
+select { --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237b8d89' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  appearance: none; padding-left: 14px; padding-right: 42px; background-image: var(--arrow); background-repeat: no-repeat; background-position: right 14px center; background-size: 16px; text-overflow: ellipsis; cursor: pointer; transition: background-color .15s, border-color .15s; }
+select:hover { border-color: var(--go); }
+@supports (appearance: base-select) {
+  select, ::picker(select) { appearance: base-select; }
+  select { display: inline-flex; align-items: center; justify-content: space-between; gap: 14px; padding-right: 14px; background-image: none; white-space: nowrap; }
+  select::picker-icon { content: ""; flex: none; width: 16px; height: 16px; background: var(--soft); mask: var(--arrow) center / contain no-repeat; transition: rotate .15s; } select:open::picker-icon { rotate: 180deg; } select:open { border-color: var(--go); }
+  ::picker(select) { min-width: anchor-size(width); max-width: min(440px, calc(100vw - 24px)); max-height: min(360px, 60vh); margin-block: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); box-shadow: 0 10px 28px rgb(4 14 12 / .2); }
+  option { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; padding: 8px 12px; border-radius: 6px; font-weight: 400; white-space: normal; cursor: pointer; } option:hover, option:focus-visible { background: var(--raise); outline: 0; }
+  option:checked { background: var(--go-tint); font-weight: 500; } option:disabled { color: var(--soft); cursor: not-allowed; }
+  option::checkmark { content: ""; order: 1; flex: none; width: 9px; height: 14px; margin: 0 3px 4px; border: solid var(--go); border-width: 0 2px 2px 0; rotate: 45deg; }
+}
 input[type=checkbox], input[type=radio] { flex: none; width: 20px; height: 20px; margin: 3px 0 0; accent-color: var(--go); } .hint { margin-top: 6px; font-size: .875rem; color: var(--soft); max-width: 70ch; }
 [role=alert]:not(:empty) { margin-top: 12px; } [role=alert]:empty { display: none; } .actions > [role=alert] { flex-basis: 100%; margin: 0; } fieldset { border: 0; border-top: 1px solid var(--line); padding: 14px 0 4px; } legend { float: left; width: 100%; padding: 0; } legend + * { clear: both; } fieldset input[type=text] { margin-top: 6px; }
 .narrow { max-width: 720px; }
@@ -111,7 +124,7 @@ ol.todo { padding-left: 22px; } ol.todo li { padding: 6px 0; }
 @media (min-width: 1081px) { .split:not(.wide) .gate .actions { position: sticky; bottom: 0; margin: 14px -20px -20px; padding: 14px 20px 16px; background: var(--card); border-top: 1px solid var(--line); } }
 @media (max-width: 1080px) { .split { grid-template-columns: minmax(0, 1fr); } .split > aside { position: static; max-height: none; order: -1; } .feature { grid-template-columns: minmax(0, 1fr) 170px; } .feature .track { grid-row: 2; grid-column: 1 / -1; } #nav a { padding: 0 9px; } #nav a svg { display: none; } .me span { display: none; } }
 @media (max-width: 760px) {
-  main { padding: 22px 16px 110px; } #top { gap: 12px; padding: 0 16px; } #top select { max-width: 46vw; } h1 { font-size: 1.5rem; }
+  main { padding: 22px 16px 110px; } #top { gap: 12px; padding: 0 16px; } #top select { min-width: 0; max-width: 46vw; } h1 { font-size: 1.5rem; }
   #nav { position: fixed; inset: auto 0 0; z-index: 20; height: calc(62px + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); margin: 0; background: var(--card); border-top: 1px solid var(--line); }
   #nav a { flex: 1; flex-direction: column; justify-content: center; gap: 2px; padding: 0 2px; font-size: .75rem; } #nav a svg { display: block; width: 21px; height: 21px; } #nav a[aria-current]::after { inset: -1px 22% auto; border-radius: 0 0 3px 3px; } #nav a[aria-current] { color: var(--go); } #nav .count { position: absolute; top: 5px; left: calc(50% + 6px); line-height: 18px; min-width: 18px; padding: 0 5px; font-size: .75rem; }
   .feature { grid-template-columns: minmax(0, 1fr); } .feature .track { grid-row: auto; margin: 6px 0; } .item { padding: 14px; } .item .side { grid-row: auto; grid-column: 2; text-align: left; } .item .side svg { display: none; } .track { min-width: 0; } .track.big span.say { font-size: .8125rem; }
